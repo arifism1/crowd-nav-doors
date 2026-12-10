@@ -75,3 +75,75 @@ export function recordEndless(mapId: string, wave: number): boolean {
   }
   return better;
 }
+
+// ---------------------------------------------------------------- achievements & leaderboards
+
+const ACH = 'shutter-siege.achievements.v1';
+const BOARD = 'shutter-siege.leaderboard.v1';
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    return { ...fallback, ...JSON.parse(localStorage.getItem(key) ?? '{}') };
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, v: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function achievements(): Record<string, string> {
+  return readJson<Record<string, string>>(ACH, {});
+}
+
+export function hasAchievement(id: string): boolean {
+  return id in achievements();
+}
+
+export function unlockAchievement(id: string): boolean {
+  const all = achievements();
+  if (id in all) return false;
+  all[id] = new Date().toISOString();
+  writeJson(ACH, all);
+  return true;
+}
+
+export function totalStars(): number {
+  return Object.values(getProgress()).reduce((s, p) => s + (p.stars ?? 0), 0);
+}
+
+export interface BoardEntry {
+  name: string;
+  wave: number;
+  kills: number;
+  date: string;
+}
+
+export function leaderboard(board: string): BoardEntry[] {
+  return readJson<Record<string, BoardEntry[]>>(BOARD, {})[board] ?? [];
+}
+
+/** Rank a result would get (0-based), or -1 if it would not make the top 10. */
+export function boardRank(board: string, wave: number, kills: number): number {
+  const list = leaderboard(board);
+  const i = list.findIndex((e) => wave > e.wave || (wave === e.wave && kills > e.kills));
+  if (i >= 0) return i;
+  return list.length < 10 ? list.length : -1;
+}
+
+export function addToBoard(board: string, entry: BoardEntry): void {
+  const all = readJson<Record<string, BoardEntry[]>>(BOARD, {});
+  const list = [...(all[board] ?? []), entry].sort((a, b) => b.wave - a.wave || b.kills - a.kills).slice(0, 10);
+  all[board] = list;
+  writeJson(BOARD, all);
+}
+
+export const dailySeed = (): number => {
+  const d = new Date();
+  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+};

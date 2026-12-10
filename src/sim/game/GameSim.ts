@@ -87,6 +87,9 @@ export type GameEvent =
   | { t: 'upgrade'; turret: number; level: number }
   | { t: 'sell'; turret: number; refund: number; x: number; y: number }
   | { t: 'smash'; tiles: number[]; destroyed: boolean }
+  | { t: 'bend'; count: number }
+  | { t: 'unlock'; kind: TurretKind }
+  | { t: 'early' }
   | { t: 'denied'; reason: string }
   | { t: 'waveStart'; wave: number }
   | { t: 'waveClear'; wave: number; bonus: number }
@@ -141,6 +144,8 @@ export class GameSim {
   lastDirty: readonly number[] = [];
   gridChanges = 0;
   private queue: SpawnItem[] = [];
+  /** Field distance at each enemy's tile just before a barricade went down (to count re-routed enemies). */
+  private bendBefore: Map<number, number> | null = null;
   private hpScale = 1;
   private nextId = 0;
   private nextTurretId = 0;
@@ -184,7 +189,10 @@ export class GameSim {
   callWave(): void {
     if (this.phase !== 'build') return;
     const bonus = Math.floor((this.buildTimerF / FPS) * ECONOMY.earlyCallBonusPerS);
-    if (this.wave > 0 && bonus > 0) this.addScrap(bonus);
+    if (this.wave > 0 && bonus > 0) {
+      this.addScrap(bonus);
+      this.events.push({ t: 'early' });
+    }
     this.buildTimerF = 0;
   }
 
@@ -242,7 +250,10 @@ export class GameSim {
     if (tiles.length < BARRICADE.length) return this.deny('Out of bounds');
     const why = this.checkBuild(tiles, BARRICADE.cost);
     if (why) return this.deny(why);
+    const before = new Map<number, number>();
+    for (const e of this.enemies) before.set(e.id, this.nav.field.dist[this.grid.idx(Math.floor(e.x), Math.floor(e.y))]);
     if (!this.grid.addBlock(tiles, 'barricade', BARRICADE.hp)) return this.deny('Blocked');
+    this.bendBefore = before;
     this.scrap -= BARRICADE.cost;
     this.stats.barricadesBuilt++;
     this.events.push({ t: 'build', what: 'barricade', tiles });
@@ -253,6 +264,7 @@ export class GameSim {
     if (!this.grid.inBounds(tx, ty)) return this.deny('Out of bounds');
     const tile = this.grid.idx(tx, ty);
     const def = TURRETS[kind];
+    if (!this.isUnlocked(kind)) return this.deny(`${def.name} unlocks on wave ${this.map.turretUnlockWave?.[kind]}`);
     const why = this.checkBuild([tile], def.cost);
     if (why) return this.deny(why);
     const block = this.grid.addBlock([tile], 'turret', 1);
@@ -263,6 +275,11 @@ export class GameSim {
     this.turrets.push({ id: this.nextTurretId++, kind, level: 1, invested: def.cost, tile, x: tx + 0.5, y: ty + 0.5, angle: Math.PI, cooldown: 0, kills: 0, block, bruteBlock });
     this.events.push({ t: 'build', what: 'turret', tiles: [tile] });
     return true;
+  }
+
+  isUnlocked(kind: TurretKind): boolean {
+    const w = this.map.turretUnlockWave?.[kind];
+    return w === undefined || this.wave >= w - 1;
   }
 
   turretAt(tile: number): Turret | undefined {
@@ -544,6 +561,15 @@ export class GameSim {
     }
     const t0 = performance.now();
     if (change.dirty.length) this.nav.onGridChanged(change.dirty);
+    if (this.bendBefore && change.dirty.length) {
+      let bent = 0;
+      for (const e of this.enemies) {
+        const b = this.bendBefore.get(e.id);
+        if (b !== undefined && this.nav.field.dist[g.idx(Math.floor(e.x), Math.floor(e.y))] > b) bent++;
+      }
+      this.bendBefore = null;
+      this.events.push({ t: 'bend', count: bent });
+    }
     if (bruteChange.dirty.length) this.bruteNav.onGridChanged(bruteChange.dirty);
     let maxSpeed = 0;
     for (let i = 0; i < n; i++) {
@@ -598,6 +624,7 @@ export class GameSim {
       const bonus = ECONOMY.waveClearBonus + ECONOMY.waveBonusPerWave * this.wave;
       this.addScrap(bonus);
       this.events.push({ t: 'waveClear', wave: this.wave, bonus });
+      for (const [k, w] of Object.entries(this.map.turretUnlockWave ?? {})) if (w === this.wave + 1) this.events.push({ t: 'unlock', kind: k as TurretKind });
       if (this.wave >= this.totalWaves) {
         this.phase = 'won';
         this.events.push({ t: 'won' });

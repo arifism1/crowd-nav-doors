@@ -63,11 +63,12 @@ export class TitleScene extends Phaser.Scene {
     for (let k = 0; k < 330; k += 16) stripe.fillTriangle(114 + k, 380, 122 + k, 380, 130 + k, 372).fillTriangle(114 + k, 380, 122 + k, 372, 130 + k, 372);
     const tag = this.add.text(114, 394, 'Hold the doors. Bend the crowd. Save the core.', { fontFamily: FONT, fontSize: '20px', color: COL.muted });
     ui.add([title, title2, stripe, tag]);
-    const play = button(this, 240, 476, 'PLAY', () => goTo(this, 'MapSelect'), { primary: true, w: 260, h: 60, size: 26 });
-    const how = button(this, 240, 546, 'HOW TO PLAY', () => goTo(this, 'Info', { page: 'how' }), { w: 260, h: 44, size: 17 });
-    const sets = button(this, 175, 604, 'SETTINGS', () => goTo(this, 'Settings', { back: 'Title' }), { w: 126, h: 40, size: 14 });
-    const cred = button(this, 305, 604, 'CREDITS', () => goTo(this, 'Info', { page: 'credits' }), { w: 126, h: 40, size: 14 });
-    ui.add([play, how, sets, cred]);
+    const play = button(this, 240, 470, 'PLAY', () => goTo(this, 'MapSelect'), { primary: true, w: 260, h: 58, size: 26 });
+    const how = button(this, 175, 534, 'HOW TO PLAY', () => goTo(this, 'Info', { page: 'how' }), { w: 126, h: 42, size: 13 });
+    const ach = button(this, 305, 534, 'ACHIEVEMENTS', () => goTo(this, 'Achievements'), { w: 126, h: 42, size: 13 });
+    const sets = button(this, 175, 586, 'SETTINGS', () => goTo(this, 'Settings', { back: 'Title' }), { w: 126, h: 40, size: 13 });
+    const cred = button(this, 305, 586, 'CREDITS', () => goTo(this, 'Info', { page: 'credits' }), { w: 126, h: 40, size: 13 });
+    ui.add([play, how, ach, sets, cred]);
     const foot = this.add.text(GAME_W - 24, GAME_H - 22, 'ENTER to play  ·  F to toggle fullscreen  ·  M to mute', { fontFamily: MONO, fontSize: '12px', color: COL.muted }).setOrigin(1, 0.5);
     ui.add(foot);
     this.tweens.add({ targets: [title, title2], y: '-=6', duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
@@ -84,6 +85,7 @@ export class TitleScene extends Phaser.Scene {
     kb.on('keydown-F', () => this.scale.toggleFullscreen());
     kb.on('keydown-M', () => audio.toggleMute());
     audio.setIntensity(0.2);
+    audio.setMode('title');
     this.uiCam = uiCam;
   }
 

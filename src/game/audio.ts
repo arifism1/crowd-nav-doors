@@ -21,7 +21,8 @@ type Sfx =
   | 'lose'
   | 'click'
   | 'hover'
-  | 'scrap';
+  | 'scrap'
+  | 'thunk';
 
 class AudioManager {
   private ctx: AudioContext | null = null;
@@ -185,21 +186,72 @@ class AudioManager {
       case 'hover':
         this.tone('sine', 1800, 1800, 0.03, 0.03);
         break;
+      case 'thunk':
+        this.tone('sine', 140, 45, 0.22, 0.45);
+        this.burst(0.18, 0.25, 'lowpass', 900, 120);
+        this.tone('square', 260, 200, 0.05, 0.05, 0.01);
+        break;
       case 'scrap':
         this.tone('sine', 1400 * r, 2100, 0.06, 0.04);
         break;
     }
   }
 
-  /** Tiny procedural soundtrack: a pulsing bass line with an arpeggio that intensifies during waves. */
+  // ------------------------------------------------------------------ music
+  // Procedural soundtrack with layers: a title pad, a game groove whose arpeggio and hats rise with
+  // intensity, and a boss drum layer while brutes are on the field. Modes crossfade.
+  private layers: Record<'title' | 'game' | 'arp' | 'hats' | 'boss', GainNode> | null = null;
+  private mode: 'title' | 'game' = 'title';
+  private boss = false;
+
+  private ensureLayers(): void {
+    if (!this.ctx || this.layers) return;
+    const mk = (v: number) => {
+      const g = this.ctx!.createGain();
+      g.gain.value = v;
+      g.connect(this.musicBus);
+      return g;
+    };
+    this.layers = { title: mk(1), game: mk(0), arp: mk(0), hats: mk(0), boss: mk(0) };
+  }
+
+  private ramp(g: GainNode, v: number, tc = 0.4): void {
+    if (this.ctx) g.gain.setTargetAtTime(v, this.ctx.currentTime, tc);
+  }
+
+  private applyLayers(): void {
+    if (!this.layers) return;
+    const game = this.mode === 'game';
+    this.ramp(this.layers.title, game ? 0 : 1, 0.6);
+    this.ramp(this.layers.game, game ? 1 : 0, 0.6);
+    this.ramp(this.layers.arp, game ? Math.max(0, (this.musicIntensity - 0.3) * 1.4) : 0);
+    this.ramp(this.layers.hats, game && this.musicIntensity > 0.6 ? 1 : 0);
+    this.ramp(this.layers.boss, game && this.boss ? 1 : 0, 0.3);
+  }
+
   startMusic(): void {
     if (!this.ctx || this.musicTimer !== null) return;
+    this.ensureLayers();
+    this.applyLayers();
     this.musicNext = this.ctx.currentTime + 0.1;
     this.musicTimer = window.setInterval(() => this.scheduleMusic(), 50);
   }
 
+  setMode(m: 'title' | 'game'): void {
+    this.mode = m;
+    this.applyLayers();
+  }
+
   setIntensity(v: number): void {
+    if (Math.abs(v - this.musicIntensity) < 0.02) return;
     this.musicIntensity = v;
+    this.applyLayers();
+  }
+
+  setBoss(b: boolean): void {
+    if (b === this.boss) return;
+    this.boss = b;
+    this.applyLayers();
   }
 
   stopMusic(): void {
@@ -208,7 +260,8 @@ class AudioManager {
   }
 
   private scheduleMusic(): void {
-    if (!this.ctx || this.ctx.state !== 'running') return;
+    if (!this.ctx || this.ctx.state !== 'running' || !this.layers) return;
+    const L = this.layers;
     const stepDur = 60 / 112 / 4; // 16th notes at 112 bpm
     const bass = [45, 45, 45, 48, 45, 45, 43, 43];
     const arp = [0, 7, 12, 15, 12, 7, 3, 7];
@@ -217,12 +270,37 @@ class AudioManager {
       const s = this.musicStep++;
       const t = this.musicNext - this.ctx.currentTime;
       const bar = Math.floor(s / 16) % bass.length;
-      if (s % 4 === 0) this.tone('sawtooth', midi(bass[bar] - 12), midi(bass[bar] - 12) * 0.99, stepDur * 3.2, 0.06, t, this.musicBus);
-      if (s % 2 === 0) this.tone('sine', midi(bass[bar]), midi(bass[bar]), stepDur * 1.5, 0.05, t, this.musicBus);
-      if (this.musicIntensity > 0.3) this.tone('triangle', midi(bass[bar] + 24 + arp[s % 8]), midi(bass[bar] + 24 + arp[s % 8]), stepDur * 0.9, 0.025 * this.musicIntensity, t, this.musicBus);
-      if (this.musicIntensity > 0.6 && s % 4 === 2) this.burst(0.05, 0.03, 'highpass', 7000, 5000, t);
+      const root = bass[bar];
+      // Title pad: a soft minor chord per bar and a slow sparkle.
+      if (s % 16 === 0) for (const iv of [0, 3, 7, 12]) this.tone('sine', midi(root + iv), midi(root + iv), stepDur * 15, 0.035, t, L.title);
+      if (s % 4 === 2) this.tone('triangle', midi(root + 24 + arp[(s >> 2) % 8]), midi(root + 24 + arp[(s >> 2) % 8]), stepDur * 2, 0.018, t, L.title);
+      // Game groove.
+      if (s % 4 === 0) this.tone('sawtooth', midi(root - 12), midi(root - 12) * 0.99, stepDur * 3.2, 0.06, t, L.game);
+      if (s % 2 === 0) this.tone('sine', midi(root), midi(root), stepDur * 1.5, 0.05, t, L.game);
+      this.tone('triangle', midi(root + 24 + arp[s % 8]), midi(root + 24 + arp[s % 8]), stepDur * 0.9, 0.03, t, L.arp);
+      if (s % 4 === 2) this.burstTo(0.05, 0.05, 'highpass', 7000, 5000, t, L.hats);
+      // Boss layer: kick on the beat and a low tom answer.
+      if (s % 4 === 0) this.tone('sine', 120, 40, 0.18, 0.22, t, L.boss);
+      if (s % 16 === 14) this.tone('sine', 90, 60, 0.2, 0.12, t, L.boss);
       this.musicNext += stepDur;
     }
+  }
+
+  private burstTo(dur: number, vol: number, filter: BiquadFilterType, f0: number, f1: number, delay: number, bus: GainNode): void {
+    const c = this.ctx!;
+    const tt = c.currentTime + delay;
+    const src = c.createBufferSource();
+    src.buffer = this.noise;
+    const bq = c.createBiquadFilter();
+    bq.type = filter;
+    bq.frequency.setValueAtTime(f0, tt);
+    bq.frequency.exponentialRampToValueAtTime(Math.max(20, f1), tt + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(vol, tt);
+    g.gain.exponentialRampToValueAtTime(0.0001, tt + dur);
+    src.connect(bq).connect(g).connect(bus);
+    src.start(tt, Math.random() * 0.5);
+    src.stop(tt + dur + 0.02);
   }
 }
 

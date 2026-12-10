@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { MAPS } from '../../sim/game/defs';
+import { audio } from '../audio';
 import { COL, FONT, GAME_H, GAME_W } from '../config';
-import { getProgress } from '../settings';
+import { dailySeed, getProgress, totalStars } from '../settings';
 import { GameSim } from '../../sim/game/GameSim';
 import { bakeMapTexture } from '../SimView';
 import { button, fadeIn, goTo, setCurrentScene } from '../ui';
@@ -14,6 +15,7 @@ export class MapSelectScene extends Phaser.Scene {
 
   create(): void {
     setCurrentScene('MapSelect');
+    audio.setMode('title');
     fadeIn(this);
     const bg = this.add.graphics();
     bg.fillGradientStyle(0x0b0e14, 0x0b0e14, 0x101826, 0x101826, 1);
@@ -23,7 +25,10 @@ export class MapSelectScene extends Phaser.Scene {
     this.add.text(GAME_W / 2, 84, 'CHOOSE A SECTOR', { fontFamily: FONT, fontSize: '40px', fontStyle: 'bold', color: COL.text, padding: { x: 24, y: 24 } }).setOrigin(0.5).setShadow(0, 0, 'rgba(56,214,255,0.5)', 16, true, true);
     for (const m of MAPS) bakeMapTexture(this, new GameSim(m, 1));
     const prog = getProgress();
-    const cards = MAPS.map((m, i) => ({ id: m.id, name: m.name, blurb: m.blurb, locked: false, endless: !!m.endless, tag: m.endless ? 'ENDLESS' : `SECTOR ${i + 1}` }));
+    const stars = totalStars();
+    const unlockAll = new URLSearchParams(window.location.search).has('unlock');
+    this.add.text(GAME_W / 2, 128, `★ ${stars} stars earned`, { fontFamily: FONT, fontSize: '16px', color: COL.scrap }).setOrigin(0.5);
+    const cards = MAPS.map((m, i) => ({ id: m.id, name: m.name, blurb: m.blurb, need: m.unlockStars ?? 0, locked: !unlockAll && stars < (m.unlockStars ?? 0), endless: !!m.endless, tag: m.endless ? 'ENDLESS' : `SECTOR ${i + 1}` }));
     cards.forEach((c, i) => {
       const x = GAME_W / 2 + (i - 1.5) * 300, y = 360;
       const card = this.add.container(x, y + 30).setAlpha(0);
@@ -38,7 +43,10 @@ export class MapSelectScene extends Phaser.Scene {
         else thumb.setVisible(false);
         card.add(thumb);
       } else {
-        card.add(this.add.text(0, -80, 'LOCKED', { fontFamily: FONT, fontSize: '28px', fontStyle: 'bold', color: '#3a4558' }).setOrigin(0.5));
+        const thumb = this.add.image(0, -80, `map_${c.id}`).setDisplaySize(248, 155).setAlpha(0.18);
+        card.add(thumb);
+        card.add(this.add.text(0, -92, 'LOCKED', { fontFamily: FONT, fontSize: '28px', fontStyle: 'bold', color: '#8a96ab' }).setOrigin(0.5));
+        card.add(this.add.text(0, -60, `Earn ★ ${c.need} to unlock`, { fontFamily: FONT, fontSize: '15px', color: COL.scrap }).setOrigin(0.5));
       }
       card.add(this.add.text(0, -174, c.tag, { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: COL.muted }).setOrigin(0.5));
       card.add(this.add.text(0, 30, c.name, { fontFamily: FONT, fontSize: '28px', fontStyle: 'bold', color: c.locked ? '#5b667a' : COL.text }).setOrigin(0.5));
@@ -49,8 +57,10 @@ export class MapSelectScene extends Phaser.Scene {
           const stars = prog[c.id]?.stars ?? 0;
           for (let k = 0; k < 3; k++) card.add(this.add.image(-40 + k * 40, 122, k < stars ? 'star' : 'starEmpty').setScale(0.6));
         }
-        const b = button(this, 0, 166, 'DEPLOY', () => goTo(this, 'Game', { mapId: c.id }), { primary: true, w: 200, h: 44, size: 20 });
-        card.add(b);
+        if (c.endless) {
+          card.add(button(this, -62, 166, 'PLAY', () => goTo(this, 'Game', { mapId: c.id }), { primary: true, w: 112, h: 44, size: 18 }));
+          card.add(button(this, 62, 166, 'DAILY', () => goTo(this, 'Game', { mapId: c.id, seed: dailySeed(), daily: true }), { w: 112, h: 44, size: 18, sub: '' }));
+        } else card.add(button(this, 0, 166, 'DEPLOY', () => goTo(this, 'Game', { mapId: c.id }), { primary: true, w: 200, h: 44, size: 20 }));
       }
       this.tweens.add({ targets: card, y, alpha: 1, duration: 420, delay: 80 * i, ease: 'Cubic.easeOut' });
     });

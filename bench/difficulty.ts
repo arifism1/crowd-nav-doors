@@ -12,7 +12,8 @@ import { ScriptedDefender, SKILLS } from '../src/sim/game/defender';
 import { GameSim } from '../src/sim/game/GameSim';
 
 const quick = process.argv.includes('--quick');
-const seeds = quick ? [1] : [1, 2, 3, 101, 102, 103];
+const argSeeds = process.argv.includes('--seeds') ? process.argv[process.argv.indexOf('--seeds') + 1].split(',').map(Number) : null;
+const seeds = argSeeds ?? (quick ? [1] : [1, 2, 3, 101, 102, 103]);
 const out = process.argv.includes('--out') ? process.argv[process.argv.indexOf('--out') + 1] : quick ? 'results/quick' : 'results/difficulty';
 const CAP_S = 30 * 60;
 

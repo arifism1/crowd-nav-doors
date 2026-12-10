@@ -1,10 +1,10 @@
-# crowd-nav-doors
+# Shutter Siege · crowd-nav-doors
 
 [![ci](https://github.com/arifism1/crowd-nav-doors/actions/workflows/ci.yml/badge.svg)](https://github.com/arifism1/crowd-nav-doors/actions/workflows/ci.yml)
 
-A crowd of 60 enemies has to get through two shuttered doors while a scripted player drops barricades. This repo compares per-agent A*, a flow field that is fully rebuilt on every change, an incrementally repaired flow field, and a time-sliced hybrid. Everything is seeded and benchmarked in Phaser 3 + TypeScript, with a deterministic sim core.
+**A real-time gate-defense game about bending a crowd.** Hordes pour toward your reactor core through shuttered doorways. Slam a shutter or drop a barricade and the whole crowd re-routes live, straight into your turrets. Under the hood the crowd is steered by an incrementally repaired flow field, chosen by seeded benchmarks against per-agent A*, a full-rebuild flow field and a time-sliced hybrid.
 
-![Demo: flow-field arrows, a closed shutter (red), barricades (orange), the last repair's dirty region (pink) and the debug overlay with the nav-ms sparkline](docs/screenshot.png)
+![Shutter Siege: the scripted defender holding Crossfire, with three turret types, a slammed shutter, barricades, runner trails and scorch decals](docs/screenshot.png)
 
 > **Key findings** (from [`results/summary.json`](results/summary.json): mean [95% CI] over 6 seeds, Apple M2)
 > - **Worst nav frame at a shutter change:** 0.228 [0.214, 0.253] ms (B), vs 4.220 [3.906, 4.526] ms for per-agent A*. The budget is 1 ms.
@@ -13,46 +13,53 @@ A crowd of 60 enemies has to get through two shuttered doors while a scripted pl
 
 ## Overview
 
-- **Level:** a 64×40 tile grid. Enemies spawn on the left; the arena (goal region) is on the right, behind a wall with two 3-tile doorways.
-- **Shutters:** each doorway has a shutter that is closed for 4 s of every 12 s. The two are offset by 6 s, so one door is always open.
-- **Barricades:** a scripted "player" drops 3-tile barricades at seeded times and places. Each lasts 10 s. You can also click to drop one.
-- **Enemies:** 60 of them move at 5 tiles/s. When one reaches the arena it respawns in the spawn zone, so the doors stay under pressure for the whole 60 s run.
-- **The question:** which way of routing the crowd keeps navigation within a **1 ms per-frame budget** *in the frame a door moves*, while meeting two limits:
-  - no enemy pushes against a closed shutter for more than **2 s**;
-  - all 60 enemies have reached the arena within **20 s**.
+**The game.** You guard a reactor core. Each wave, enemies spawn on the far side of the map and stream toward the core through doorways in a dividing wall. You win a sector by surviving every wave; stars depend on how much core integrity is left.
+
+**The engineering.** Every enemy is steered by a navigation strategy behind one small interface. The game ships the strategy that won the benchmarks: **B**, an incremental Dijkstra flow field, plus local avoidance. The benchmark harness, the four strategies and the measured decisions are all in this repo and still run headless (`npm run bench`).
+
+The benchmark question, on a fixed 64×40 level with two timed shutters, seeded barricade drops and 60 respawning enemies: which way of routing the crowd stays within a **1 ms per-frame nav budget** *in the frame a door moves*, while no enemy pushes against a closed shutter for more than **2 s** and all 60 reach the arena within **20 s**?
 
 | Approach | What it does |
 |---|---|
 | **A** · per-agent A* | Octile costs, binary heap, no corner cutting. Only agents whose remaining path crosses a changed tile re-plan. |
-| **B0** · flow field, full rebuild | Multi-source Dijkstra from every arena tile, rebuilt from scratch on any change. |
-| **B** · flow field, incremental repair | Invalidates only the tiles whose distance could have come through a newly blocked tile (including diagonals that now cut a corner). It re-seeds them from their valid neighbours and lets opened tiles propagate shorter routes. |
-| **C** · hybrid | B's repair is time-sliced to a per-frame tile budget. Agents still inside the dirty region run a local A* (radius 12) to the cheapest clean tile, scoring each exit as g + its field value. Local searches are capped per frame. |
+| **B0** · flow field, full rebuild | Multi-source Dijkstra from every goal tile, rebuilt from scratch on any change. |
+| **B** · flow field, incremental repair | Invalidates only the tiles whose distance could have come through a newly blocked tile (including diagonals that now cut a corner), re-seeds them from valid neighbours and lets opened tiles propagate shorter routes. |
+| **C** · hybrid | B's repair is time-sliced to a per-frame tile budget; agents still inside the dirty region run a short local A* to the cheapest clean tile. |
 
-Local avoidance (separation plus a velocity-obstacle-lite sidestep) can be switched on or off for every approach.
+## The game
+
+**Verbs**
+- **Build turrets** that auto-fire and drop scrap on kills: **Gatling** (fast single target), **Mortar** (arcing shells, splash, minimum range) and **Tesla** (chains between nearby enemies and slows them). Each upgrades twice and sells for 70% of what you put in.
+- **Drop barricades** (3 tiles). Turrets and barricades are solid, so every build re-routes the crowd. While you aim, green dashes preview the *new* routes against today's routes in white. That preview runs a "what if" flow field on a copy of the grid. A build that would seal the path completely is refused.
+- **Slam shutters.** Closing a doorway costs energy and builds heat while it stays shut; overheating forces it open, and a freshly opened door needs a moment before it can slam again. The horde instantly re-routes to the open doors.
+- **Scan.** Hold Shift to see the flow field and the routes the crowd will take.
+
+**Enemies**: Runners (fast, leave trails), Grunts (tough), Swarmers (tiny, in clouds) and Brutes (big; their own flow field ignores barricades, so they walk into them and smash them).
+
+**Sectors**: *Twin Gates* (a tutorial that teaches the Gatling, then barricades, then shutters, before Mortar and Tesla unlock), *The Gauntlet* (two walls deep), *Crossfire* (three doors) and *Endless* (generated waves that keep growing, with a local top-10 and initials, plus a **daily seed** with its own board). Sectors unlock with stars.
+
+**Replay**: 12 local achievements (for example "Crowd Bender": re-route 40 enemies with a single barricade), stars and personal bests per sector, and Endless leaderboards.
+
+**Feel**: drop-in barricades with a thunk, heavy shutter slams, assembling turrets with recoil, muzzle flash and casings, scrap that flies to the counter, wave intro cards, hit-stop on Brute kills, a red vignette when the core is hit, slow motion on the final kill, and adaptive music that crossfades from the title and adds layers as waves and Brutes arrive.
 
 ## Play
 
-**[Play in the browser](https://gamedev-portfolio-eight.vercel.app/play/crowd-nav-doors/index.html)**. It defaults to the benchmark's choice: **B with avoidance on**.
+**[Play in the browser](https://gamedev-portfolio-eight.vercel.app/play/crowd-nav-doors/index.html)**
 
 | Input | Action |
 |---|---|
-| `1` `2` `3` `4` | Switch approach live: A, B0, B, C |
-| `V` | Toggle local avoidance |
-| `F` | Flow-field arrows |
-| `P` | Paths (all A* paths; local A* paths for C) |
-| Click / right-click (or shift-click) | Drop a horizontal / vertical barricade |
-| `R` | Restart |
+| `1` `2` `3` | Gatling · Mortar · Tesla (click to place) |
+| `4` | Barricade (`R` or right-click rotates) |
+| `Q` `W` `E` / click a doorway | Slam or open that shutter |
+| Click a turret | Select it: `U` upgrade, `X` sell |
+| `Shift` (hold) | Tactical scan: flow field and predicted routes |
+| `Space` | Call the next wave early (bonus scrap) |
+| `T` | 1x / 2x speed |
+| `Esc` / `P` | Cancel build / pause (the game also pauses when the tab loses focus) |
+| `F1` or `` ` `` | Engineering overlay: flow-field arrows, nav ms sparkline against the 1 ms budget, tiles relaxed |
+| `M` | Mute |
 
-The overlay shows:
-- nav ms for this frame, plus a sparkline of the last 180 sim frames against the 1 ms line;
-- re-plans, A* nodes, field tiles relaxed and local searches;
-- the current and worst shutter-push time;
-- enemies reached and overlaps;
-- each door's state and countdown.
-
-The tiles a repair touched flash pink. For C the still-dirty region stays visible live.
-
-URL parameters: `?approach=A|B0|B|C&avoid=0|1&seed=N&field=1`.
+On touch screens the first tap shows the build preview and a second tap builds; the sidebar has buttons for speed, scan and rotate. URL parameters: `?play=<sector>` jumps into a run, `?attract=1` lets the scripted defender play (trailer mode), `?unlock` unlocks every sector.
 
 ## Tech
 
@@ -65,25 +72,37 @@ flowchart LR
     N --> NB["B: field, incremental repair"]
     N --> NC["C: sliced repair + local A*"]
     NA & NB0 & NB & NC --> AV["Avoidance<br/>separation + VO-lite"]
-    AV --> W["World<br/>integrate, collide, metrics, state hash"]
+    AV --> W["World (benchmark)<br/>metrics, state hash"]
+    NB --> GS["GameSim<br/>waves, turrets, scrap,<br/>shutter heat, brutes"]
+    GS --> DEF["Scripted defender<br/>scatter / guard / fortify"]
   end
-  W --> R["Phaser 3 scene<br/>renderer + debug overlay"]
-  W --> BE["bench/*.ts<br/>seeds x reps to results/raw"]
+  GS --> R["Phaser 3 scenes<br/>SimView renderer, HUD, F1 overlay"]
+  W --> BE["bench/*.ts<br/>seeds x reps to results/"]
+  DEF --> BE
   BE --> S["tools/summarize.mjs<br/>summary.json, tables.md, SVG"]
   S --> SITE["portfolio site"]
 ```
 
-- **`src/sim/`** has no Phaser import. The renderer only reads the sim.
-  - `grid.ts`: tiles, shutters, barricades and change events.
-  - `nav/NavStrategy.ts`: the interface (`onGridChanged(dirty)`, `tick()`, `desiredDirection(agent)` and deterministic counters).
-  - `nav/astar.ts`, `nav/flowField.ts`, `nav/hybrid.ts`: the approaches.
-  - `avoidance.ts`, `world.ts`.
+- **`src/sim/`** has no Phaser import; the renderer only reads the sim.
+  - `grid.ts`, `nav/*` (the four strategies behind `NavStrategy`), `avoidance.ts`, `world.ts` (the benchmark world).
+  - `game/GameSim.ts`: the game rules, using strategy B plus avoidance; Brutes get a second B field on a grid without barricades.
+  - `game/defender.ts`: a headless scripted defender with three strategies (scatter, guard, fortify) used by the difficulty benchmark, the attract mode and the title backdrop.
+  - `game/routes.ts`: the "what if" re-route preview. `game/achievements.ts`: achievement rules.
+- **`src/game/`**: Phaser scenes (boot with progress, title, sector select, game, pause, settings, how to play, achievements, credits, end) and `SimView`, which renders a `GameSim`.
 - **Integer costs.** Octile costs are integers (10/14), so "incremental repair == full rebuild" can be asserted exactly. Vitest checks it over 40 seeds × 30 random change batches, through the sliced variant, and on the real level's shutter and barricade sequence.
-- **Determinism** is proven by state hashes. The same seed gives the same hash for every approach. B and B0 produce *identical* crowds, which shows the repair is exact end to end.
-- **Other tests:** A* optimality against a Bellman-Ford oracle, shutter timing, avoidance reducing overlaps, and hybrid local paths leaving the dirty region.
-- **Playwright smoke test (`e2e/`):** the built game loads, the canvas renders, `window.__game.frame` advances and there are no page errors.
+- **Determinism** is proven by state hashes. B and B0 produce *identical* crowds, which shows the repair is exact end to end.
+- **Other tests:** A* optimality against a Bellman-Ford oracle, shutter timing, avoidance, the hybrid's local paths, and the game rules (upgrades and selling, Brutes smashing barricades, Tesla chains and Mortar splash, the re-route preview, and every sector ending for every defender strategy).
+- **Playwright:** a smoke test (title → sector select → game, input, pause; `window.__game.frame` advances; no page errors) and a QA pass (`npm run qa`): every sector played to the end screen, attract mode at 2x, blur auto-pause, viewports, a frame-rate log.
 - **CI:** `tsc` + Vitest on Node 22.
-- **Stack:** Phaser 3.90, Vite 8, TypeScript, Vitest 5, Playwright 1.65. Shapes only, no external assets.
+- **Stack:** Phaser 3.90, Vite 8, TypeScript, Vitest 5, Playwright 1.65.
+
+### Credits
+
+All original work for this project:
+- **Art:** procedural Canvas2D sprites, tiles and effects drawn at 2x during the loading screen. No external images.
+- **Audio:** sound effects and the adaptive music are synthesized at runtime with the Web Audio API. No samples.
+- **Fonts:** system font stacks.
+- **Engine:** [Phaser](https://phaser.io) 3.90 (MIT).
 
 ## Experiments
 
@@ -284,6 +303,7 @@ npm ci
 npm run typecheck && npm test            # tsc + Vitest
 npm run dev                               # play locally
 npm run build && npm run smoke            # Playwright smoke test against vite preview of dist/
+npm run qa                                # Playwright QA pass: every sector to the end, attract 2x, viewports, fps log
 
 # Full benchmark. Quick output (npm run bench:quick) is for smoke checks only.
 rm -f results/raw/*.json
@@ -292,6 +312,8 @@ for a in A B0 B C; do for v in off on; do
 done; done
 npx tsx bench/tuneHybrid.ts               # C knob sweep, tuning seeds only
 npx tsx bench/scaling.ts                  # field update cost vs map size
+npx tsx bench/crowdScale.ts               # game-scale crowds: 60/120/200 agents, B + avoidance
+npx tsx bench/difficulty.ts               # scripted defender x 3 strategies x every sector (deterministic)
 node tools/summarize.mjs                  # results/summary.json, results/tables.md, results/*.svg
 ```
 

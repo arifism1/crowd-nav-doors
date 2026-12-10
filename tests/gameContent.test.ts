@@ -42,7 +42,7 @@ describe('game content', () => {
   });
 
   it('tesla chains to several enemies and slows them; mortar shells splash', () => {
-    const sim = new GameSim(map('twin-gates'), 3);
+    const sim = new GameSim(map('endless'), 3); // same layout as Twin Gates, no tutorial unlocks
     sim.scrap = 500;
     sim.placeTurret(20, 21, 'tesla');
     sim.placeTurret(14, 26, 'mortar');

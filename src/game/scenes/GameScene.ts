@@ -6,9 +6,10 @@ import { GameSim, type Turret } from '../../sim/game/GameSim';
 import { previewField, routeStarts, traceRoutes } from '../../sim/game/routes';
 import { audio } from '../audio';
 import { COL, FONT, GAME_H, GAME_W, MAP_Y, MONO, PANEL_X, TILE, sx, sy } from '../config';
-import { recordEndless, recordRun, settings } from '../settings';
+import { recordEndless, recordRun, settings, hasAchievement, unlockAchievement, getProgress } from '../settings';
+import { ACHIEVEMENTS, AchievementTracker } from '../../sim/game/achievements';
 import { SimView } from '../SimView';
-import { fadeIn, goTo, setCurrentScene } from '../ui';
+import { fadeIn, goTo, setCurrentScene, toast } from '../ui';
 
 type Mode = 'none' | TurretKind | 'barricade';
 const BUILD: Array<{ mode: Exclude<Mode, 'none'>; key: string; name: string; cost: number }> = [
@@ -33,6 +34,11 @@ export class GameScene extends Phaser.Scene {
   private view!: SimView;
   private mapId = MAPS[0].id;
   private attract = false;
+  private seedOverride: number | null = null;
+  private daily = false;
+  private tracker!: AchievementTracker;
+  private toasts = 0;
+  private attractClock = 0;
   private defender: ScriptedDefender | null = null;
   private acc = 0;
   private mode: Mode = 'none';
@@ -70,9 +76,11 @@ export class GameScene extends Phaser.Scene {
     super('Game');
   }
 
-  init(data: { mapId?: string; attract?: boolean }): void {
+  init(data: { mapId?: string; attract?: boolean; seed?: number; daily?: boolean }): void {
     this.mapId = data.mapId && MAPS.some((m) => m.id === data.mapId) ? data.mapId : MAPS[0].id;
     this.attract = !!data.attract;
+    this.seedOverride = data.seed ?? null;
+    this.daily = !!data.daily;
   }
 
   create(): void {
@@ -84,19 +92,30 @@ export class GameScene extends Phaser.Scene {
     this.texts = {};
     this.whyText = undefined;
     const map = MAPS.find((m) => m.id === this.mapId)!;
-    this.sim = new GameSim(map, (Date.now() & 0xffff) + 1);
+    this.sim = new GameSim(map, this.seedOverride ?? (Date.now() & 0xffff) + 1);
+    this.tracker = new AchievementTracker((id) => hasAchievement(id) || this.attract, this.sim);
+    this.toasts = 0;
+    this.attractClock = 0;
+    audio.setMode('game');
     this.defender = this.attract ? new ScriptedDefender(this.sim, 'fortify', this.sim.seed) : null;
     if (this.attract) {
       // Trailer mode: skip the tutorial waves and start with a built-up defence.
       this.sim.scrap += 500;
       this.sim.wave = 3;
-      this.sim.buildTimerF = 5 * FPS;
+      this.sim.buildTimerF = 2 * FPS;
+      // Start mid-action: fast-forward until the crowd is on the board.
+      for (let f = 0; f < 14 * FPS && this.sim.phase !== 'won' && this.sim.phase !== 'lost'; f++) {
+        this.defender!.act();
+        this.sim.step();
+        this.sim.events = [];
+      }
     }
     window.__game.sim = this.sim;
     // Test/trailer hook: let the scripted defender finish this run instantly (real rules, real stats).
     window.__game.autoplay = (skill: 'scatter' | 'guard' | 'fortify' = 'fortify') => {
       const d = new ScriptedDefender(this.sim, skill, this.sim.seed);
       for (let f = 0; f < 60 * 60 * 30 && this.sim.phase !== 'won' && this.sim.phase !== 'lost'; f++) {
+        if (!this.attract) for (const id of this.tracker.onEvents(this.sim.events)) unlockAchievement(id);
         this.sim.events = [];
         d.act();
         this.sim.step();
@@ -124,7 +143,7 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     const kb = this.input.keyboard!;
     kb.addCapture(['F1', 'SPACE', 'BACKTICK', 'SHIFT']);
-    BUILD.forEach((b) => kb.on(`keydown-${['ONE', 'TWO', 'THREE', 'FOUR'][Number(b.key) - 1]}`, () => this.setMode(this.mode === b.mode ? 'none' : b.mode)));
+    BUILD.forEach((b) => kb.on(`keydown-${['ONE', 'TWO', 'THREE', 'FOUR'][Number(b.key) - 1]}`, () => this.selectBuild(b.mode)));
     kb.on('keydown-B', () => this.setMode('barricade'));
     kb.on('keydown-R', () => this.rotate());
     DOOR_KEYS.forEach((k, i) => kb.on(`keydown-${k}`, () => this.slam(i)));
@@ -205,6 +224,15 @@ export class GameScene extends Phaser.Scene {
     if (what !== 'barricade' && this.sim.wave <= 1) this.time.delayedCall(800, () => this.tipText.text === TIPS.build && this.tipText.setText('Nice. Build another, or press SPACE to start the wave early.'));
   }
 
+  private selectBuild(m: Exclude<Mode, 'none'>): void {
+    if (m !== 'barricade' && !this.sim.isUnlocked(m)) {
+      audio.play('denied');
+      this.popup(PANEL_X - 120, MAP_Y + 30, `${TURRETS[m].name} unlocks on wave ${this.sim.map.turretUnlockWave?.[m]}`, COL.warn);
+      return;
+    }
+    this.setMode(this.mode === m ? 'none' : m);
+  }
+
   private setMode(m: Mode): void {
     this.mode = m;
     if (m !== 'none') this.selected = null;
@@ -280,7 +308,7 @@ export class GameScene extends Phaser.Scene {
     this.txt('buildHdr', X + 18, 140, 12, COL.muted, true).setText('BUILD');
     BUILD.forEach((b, i) => {
       const y = 152 + i * 52;
-      this.zone(X + 16, y, 224, 46, () => this.setMode(this.mode === b.mode ? 'none' : b.mode));
+      this.zone(X + 16, y, 224, 46, () => this.selectBuild(b.mode));
       if (b.mode === 'barricade') this.add.image(X + 40, y + 23, 'barricade').setDepth(32).setScale(0.9);
       else {
         this.add.image(X + 40, y + 23, 'turretBase').setDepth(32).setScale(0.7);
@@ -289,6 +317,7 @@ export class GameScene extends Phaser.Scene {
       this.add.text(X + 66, y + 14, b.name, { fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: COL.text }).setOrigin(0, 0.5).setDepth(32);
       this.add.text(X + 66, y + 32, b.mode === 'barricade' ? `${b.cost} · re-routes the crowd` : `${b.cost} · ${TURRETS[b.mode].blurb}`, { fontFamily: FONT, fontSize: '11px', color: COL.scrap }).setOrigin(0, 0.5).setDepth(32);
       this.add.text(X + 228, y + 14, b.key, { fontFamily: MONO, fontSize: '13px', color: COL.muted }).setOrigin(0.5).setDepth(32);
+      this.txt(`lock${i}`, X + 128, y + 23, 13, COL.warn, true, 0.5).setDepth(33);
     });
     // Info panel (selection or next wave).
     this.txt('infoHdr', X + 18, 372, 12, COL.muted, true);
@@ -438,6 +467,7 @@ export class GameScene extends Phaser.Scene {
     const g = this.routeG;
     g.clear();
     const scanning = this.scanHeld || this.scanToggle;
+    this.view.scanField = scanning;
     const previewing = this.mode !== 'none' && !this.ghostWhy && this.hoverTile >= 0 && !this.attract;
     if (!scanning && !previewing) return;
     this.routesAge -= 1;
@@ -445,7 +475,7 @@ export class GameScene extends Phaser.Scene {
       this.currentRoutes = traceRoutes(this.sim.grid, this.sim.nav.field.dist, routeStarts(this.sim, 8));
       this.routesAge = 10;
     }
-    if (scanning) this.view.drawField(g, this.sim.nav.field.dist, 0x38d6ff, 0.28);
+
     const line = (pts: Array<[number, number]>, w: number, col: number, a: number, dash: boolean) => {
       g.lineStyle(w, col, a);
       for (let i = 1; i < pts.length; i++) {
@@ -491,6 +521,9 @@ export class GameScene extends Phaser.Scene {
       g.fillStyle(sel ? 0x1d3a4d : 0x182030, 1).fillRoundedRect(X + 16, y, 224, 46, 9);
       g.lineStyle(2, sel ? COL.accentN : afford ? 0x2e3b52 : 0x3a2530, 1).strokeRoundedRect(X + 16, y, 224, 46, 9);
       if (!afford) g.fillStyle(0x000000, 0.35).fillRoundedRect(X + 16, y, 224, 46, 9);
+      const locked = b.mode !== 'barricade' && !s.isUnlocked(b.mode);
+      if (locked) g.fillStyle(0x05080c, 0.82).fillRoundedRect(X + 16, y, 224, 46, 9);
+      this.texts[`lock${i}`].setText(locked ? `UNLOCKS ON WAVE ${s.map.turretUnlockWave?.[b.mode as TurretKind]}` : '');
     });
     // Info panel.
     g.fillStyle(0x161d2b, 1).fillRoundedRect(X + 16, 360, 224, 188, 10);
@@ -608,6 +641,17 @@ export class GameScene extends Phaser.Scene {
       this.handleEvents();
     }
     if (steps && this.mode !== 'none') this.refreshGhost();
+    if (steps) {
+      const brutes = this.sim.enemies.some((e) => e.kind === 'brute');
+      audio.setIntensity(this.sim.phase === 'wave' ? Math.min(1, 0.55 + this.sim.enemies.length / 120 + (brutes ? 0.3 : 0)) : 0.3);
+      audio.setBoss(brutes);
+    }
+    if (this.attract) {
+      // Trailer: show the tactical scan for 5 s out of every 12 s, starting half a second in.
+      this.attractClock += delta;
+      const t = (this.attractClock / 1000) % 12;
+      this.scanToggle = t > 0.5 && t < 5.5;
+    }
     this.view.update(delta);
     this.drawRoutes();
     this.drawHud();
@@ -618,14 +662,24 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private earn(ids: string[]): void {
+    for (const id of ids) {
+      if (!unlockAchievement(id)) continue;
+      const a = ACHIEVEMENTS.find((q) => q.id === id)!;
+      toast(this, a.name, a.desc, this.toasts++ % 3);
+      this.time.delayedCall(4500, () => (this.toasts = Math.max(0, this.toasts - 1)));
+    }
+  }
+
   private handleEvents(): void {
     const evs = this.sim.events;
     this.view.handleEvents(evs);
+    if (!this.attract) this.earn(this.tracker.onEvents(evs));
     const tut = this.sim.map.tutorial;
     for (const ev of evs) {
       if (ev.t === 'waveStart') {
         audio.play('waveStart');
-        audio.setIntensity(0.85);
+        audio.setIntensity(0.75);
         this.waveCard(ev.wave);
         if (tut && ev.wave === 2) this.showTip('barricade');
         if ((tut && ev.wave === 3) || (!tut && ev.wave === 1)) this.showTip('slam');
@@ -636,6 +690,11 @@ export class GameScene extends Phaser.Scene {
         audio.setIntensity(0.3);
         if (ev.wave < this.sim.totalWaves) this.banner('WAVE CLEARED', `+${ev.bonus} scrap`, COL.good);
         if (ev.wave === 1) this.time.delayedCall(1500, () => this.showTip('call'));
+      } else if (ev.t === 'unlock') {
+        this.banner(`NEW: ${TURRETS[ev.kind].name.toUpperCase()}`, `Press ${BUILD.find((b) => b.mode === ev.kind)!.key} — ${TURRETS[ev.kind].blurb}`, COL.accent);
+        audio.play('waveClear');
+      } else if (ev.t === 'bend' && ev.count >= 8 && !this.attract) {
+        this.popup(this.input.activePointer.x, this.input.activePointer.y - 26, `${ev.count} re-routed`, COL.good);
       } else if (ev.t === 'coreHit') {
         this.redVig.setAlpha(0.85);
         this.tweens.killTweensOf(this.redVig);
@@ -674,6 +733,8 @@ export class GameScene extends Phaser.Scene {
     const endless = !Number.isFinite(s.totalWaves);
     const stars = s.stars();
     const best = endless ? recordEndless(this.mapId, s.wave - 1) : recordRun(this.mapId, won, stars, s.coreHp, s.stats.timeS);
-    goTo(this, 'End', { mapId: this.mapId, won, stars, best, wave: s.wave, total: endless ? 0 : s.totalWaves, coreHp: s.coreHp, stats: { ...s.stats }, endless });
+    const prog = getProgress();
+    if (MAPS.filter((m) => !m.endless).every((m) => (prog[m.id]?.stars ?? 0) >= 3)) unlockAchievement('commander');
+    goTo(this, 'End', { mapId: this.mapId, won, stars, best, wave: s.wave, total: endless ? 0 : s.totalWaves, coreHp: s.coreHp, stats: { ...s.stats }, endless, daily: this.daily, seed: s.seed });
   }
 }

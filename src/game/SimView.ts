@@ -9,6 +9,8 @@ import { settings } from './settings';
 const KIND_SCALE: Record<string, number> = { runner: 1.3, grunt: 1.55, brute: 2.3, swarmer: 0.95 };
 const KIND_COLOR: Record<string, number> = { runner: 0xff3d5a, grunt: 0xffa040, brute: 0xb070ff, swarmer: 0x5dff9b };
 const HEAD: Record<TurretKind, string> = { gatling: 'turretGun', mortar: 'turretMortar', tesla: 'turretTesla' };
+const PLATE: Record<TurretKind, number> = { gatling: 0x38d6ff, mortar: 0xff9a3c, tesla: 0xa98bff };
+const TURRET_SCALE = 1.18;
 
 interface Tracer {
   x0: number;
@@ -31,7 +33,6 @@ export class SimView {
   readonly blockSprites = new Map<Barricade, Phaser.GameObjects.Image[]>();
   readonly doorSprites: Phaser.GameObjects.Image[][] = [];
   private readonly hpG: Phaser.GameObjects.Graphics;
-  private readonly shadowG: Phaser.GameObjects.Graphics;
   private readonly fxG: Phaser.GameObjects.Graphics;
   readonly overlayG: Phaser.GameObjects.Graphics;
   private readonly sparks: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -42,12 +43,25 @@ export class SimView {
   private readonly coreHeart: Phaser.GameObjects.Image;
   private readonly coreBase: Phaser.GameObjects.Image;
   private tracers: Tracer[] = [];
+  private readonly decals: Phaser.GameObjects.RenderTexture;
+  private decalCount = 0;
+  private readonly trailG: Phaser.GameObjects.Graphics;
+  private trails: Array<{ x: number; y: number; life: number }> = [];
+  private frameNo = 0;
   private zaps: Zap[] = [];
   private flash = new Map<number, number>();
   private dirtyFlash: { tiles: readonly number[]; until: number } = { tiles: [], until: 0 };
   private time = 0;
   private shotCount = 0;
   showOverlay = false;
+  /** Tactical scan requested by the scene (drawn in the same cached field layer). */
+  scanField = false;
+  private fieldRT!: Phaser.GameObjects.RenderTexture;
+  private fieldScratch!: Phaser.GameObjects.Graphics;
+  private fieldKey = '';
+  private readonly shadows = new Map<number, Phaser.GameObjects.Image>();
+  private readonly plates = new Map<number, Phaser.GameObjects.Image>();
+  private readonly lamps: Phaser.GameObjects.Image[][] = [];
   quiet = false; // title backdrop: no sounds
   onShake: (ms: number, intensity: number) => void = () => {};
   onPopup: (x: number, y: number, text: string, color: string) => void = () => {};
@@ -74,8 +88,23 @@ export class SimView {
           .setDepth(3),
       );
     });
+    this.decals = scene.add.renderTexture(MAP_X, MAP_Y, sim.grid.w * TILE, sim.grid.h * TILE).setOrigin(0).setDepth(0.6);
+    this.trailG = scene.add.graphics().setDepth(5.6).setBlendMode(Phaser.BlendModes.ADD);
+    // Emissive glow (WebGL only; canvas renderer simply skips it).
+    this.coreHeart.preFX?.addGlow(0x9cf0ff, 6, 0, false, 0.1, 14);
+    this.coreRing.preFX?.addGlow(0x38d6ff, 3, 0, false, 0.1, 10);
+    // Door lamps: additive glows above and below each doorway (green open, red sealed, amber overheated).
+    sim.grid.doors.forEach((d, i) => {
+      const xs = d.tiles.map((t) => t % sim.grid.w), ys = d.tiles.map((t) => Math.floor(t / sim.grid.w));
+      const cx = sx((Math.min(...xs) + Math.max(...xs) + 1) / 2);
+      this.lamps[i] = [sy(Math.min(...ys)) - TILE * 0.5, sy(Math.max(...ys) + 1) + TILE * 0.5].map((y) =>
+        scene.add.image(cx, y, 'glow').setDepth(3.5).setScale(0.32).setBlendMode(Phaser.BlendModes.ADD).setTint(0x4dff9a),
+      );
+    });
     this.overlayG = scene.add.graphics().setDepth(2.5);
-    this.shadowG = scene.add.graphics().setDepth(5.8);
+    // Graphics are re-tessellated every frame in WebGL, so big static layers are baked into textures.
+    this.fieldRT = scene.add.renderTexture(MAP_X, MAP_Y, sim.grid.w * TILE, sim.grid.h * TILE).setOrigin(0).setDepth(2.55);
+    this.fieldScratch = scene.make.graphics({}, false);
     this.hpG = scene.add.graphics().setDepth(7);
     this.fxG = scene.add.graphics().setDepth(8).setBlendMode(Phaser.BlendModes.ADD);
     scene.add.image(MAP_X, MAP_Y, 'vignette').setOrigin(0).setDisplaySize(sim.grid.w * TILE, sim.grid.h * TILE).setDepth(7.9);
@@ -162,6 +191,7 @@ export class SimView {
           sc.tweens.add({ targets: ring, scale: (ev.r * TILE * 2) / 64, alpha: 0, duration: 320, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
           this.sparks.explode(16, x, y);
           this.smoke.explode(6, x, y);
+          this.stampDecal(x, y, ev.r * 0.9, 0x000000);
           if (!q) {
             audio.play('death');
             this.onShake(90, 0.003);
@@ -183,6 +213,7 @@ export class SimView {
           this.shards.setParticleTint(KIND_COLOR[ev.kind]);
           this.shards.explode(big ? 22 : 7, x, y);
           this.smoke.explode(big ? 10 : 3, x, y);
+          this.stampDecal(x, y, big ? 1.4 : ev.kind === 'swarmer' ? 0.45 : 0.75, KIND_COLOR[ev.kind]);
           if (sp) {
             this.enemySprites.delete(ev.id);
             sc.tweens.add({ targets: sp, scale: sp.scale * 1.7, alpha: 0, duration: 150, onComplete: () => sp.destroy() });
@@ -223,7 +254,7 @@ export class SimView {
             }
             const mid = tiles[Math.floor(tiles.length / 2)];
             this.smoke.explode(10, mid.x, mid.y);
-            this.sparks.explode(8, mid.x, mid.y);
+            for (const t of tiles) this.sparks.explode(3, t.x, t.y);
             if (!q) {
               audio.play('slam');
               this.onShake(140, 0.008);
@@ -242,7 +273,8 @@ export class SimView {
             const ring = sc.add.image(p.x, p.y, 'ring').setDepth(8.7).setScale(0.1).setTint(0x38d6ff).setBlendMode(Phaser.BlendModes.ADD);
             sc.tweens.add({ targets: ring, scale: 0.6, alpha: 0, duration: 350, onComplete: () => ring.destroy() });
           }
-          if (!q) audio.play('build');
+          if (!q) audio.play(ev.what === 'barricade' ? 'thunk' : 'build');
+          if (!q && ev.what === 'barricade') this.onShake(70, 0.003);
           break;
         }
         case 'upgrade': {
@@ -293,6 +325,15 @@ export class SimView {
     }
   }
 
+  /** Persistent scorch/shard decal (capped so the board never turns to mud). */
+  private stampDecal(x: number, y: number, scale: number, tint: number): void {
+    if (this.decalCount > 450) return;
+    this.decalCount++;
+    const ang = Math.random() * 360;
+    this.decals.stamp('scorch', undefined, x - MAP_X, y - MAP_Y, { angle: ang, scale, alpha: 0.55 });
+    if (tint !== 0x000000) for (let k = 0; k < 3; k++) this.decals.stamp('shard', undefined, x - MAP_X + (Math.random() - 0.5) * 14, y - MAP_Y + (Math.random() - 0.5) * 14, { angle: Math.random() * 360, tint, alpha: 0.5, scale: 0.6 });
+  }
+
   /** Mark tiles to flash (dirty region after a repair). */
   flashDirty(tiles: readonly number[]): void {
     this.dirtyFlash = { tiles, until: this.time + 600 };
@@ -316,8 +357,8 @@ export class SimView {
       if (!imgs) {
         imgs = b.tiles.map((t) => {
           const p = this.tileXY(t);
-          const im = scene.add.image(p.x, p.y, 'barricade').setDepth(2).setScale(0);
-          scene.tweens.add({ targets: im, scale: 1 / RES, duration: 220, ease: 'Back.easeOut' });
+          const im = scene.add.image(p.x, p.y - 14, 'barricade').setDepth(2).setScale(1.5 / RES).setAlpha(0);
+          scene.tweens.add({ targets: im, y: p.y, scale: 1 / RES, alpha: 1, duration: 200, ease: 'Quad.easeIn', onComplete: () => this.smoke.explode(2, p.x, p.y + 4) });
           return im;
         });
         this.blockSprites.set(b, imgs);
@@ -338,8 +379,9 @@ export class SimView {
       let s = this.turretSprites.get(t.id);
       if (!s) {
         const base = scene.add.image(sx(t.x), sy(t.y), 'turretBase').setDepth(5).setScale(0);
-        const gun = scene.add.image(sx(t.x), sy(t.y), HEAD[t.kind]).setDepth(5.5).setOrigin(t.kind === 'gatling' ? 0.32 : 0.5, 0.5).setScale(0);
-        scene.tweens.add({ targets: [base, gun], scale: 1 / RES, duration: 300, ease: 'Back.easeOut' });
+        const gun = scene.add.image(sx(t.x), sy(t.y), HEAD[t.kind]).setDepth(5.5).setOrigin(t.kind === 'gatling' ? 0.32 : 0.5, 0.5).setScale(0).setAngle(-180);
+        scene.tweens.add({ targets: base, scale: TURRET_SCALE / RES, duration: 220, ease: 'Back.easeOut' });
+        scene.tweens.add({ targets: gun, scale: TURRET_SCALE / RES, angle: 0, delay: 180, duration: 260, ease: 'Back.easeOut', onComplete: () => this.sparks.explode(5, gun.x, gun.y) });
         s = { base, gun, level: t.level };
         this.turretSprites.set(t.id, s);
       }
@@ -354,9 +396,26 @@ export class SimView {
       s.gun.y += (sy(t.y) - s.gun.y) * 0.25;
       if (t.level > 1) s.base.setTint(t.level === 2 ? 0xffe9a8 : 0xffc04d);
     }
+    // Coloured base plates make the build layout readable at a glance.
+    for (const [id, im] of this.plates) if (!ids.has(id)) (im.destroy(), this.plates.delete(id));
+    for (const t of sim.turrets) {
+      if (this.plates.has(t.id)) continue;
+      const im = scene.add.image(sx(t.x), sy(t.y), 'plate').setDepth(4.9).setTint(PLATE[t.kind]).setScale(0);
+      scene.tweens.add({ targets: im, scale: 1 / RES, duration: 200 });
+      this.plates.set(t.id, im);
+    }
+    // Fading trails behind runners.
+    this.frameNo++;
+    if (this.frameNo % 3 === 0) for (const e of sim.enemies) if (e.kind === 'runner' && this.trails.length < 500) this.trails.push({ x: sx(e.x), y: sy(e.y), life: 1 });
+    this.trailG.clear();
+    for (const tr of this.trails) {
+      const r = 2 * tr.life + 0.6;
+      this.trailG.fillStyle(0xff3d5a, 0.22 * tr.life).fillRect(tr.x - r, tr.y - r, 2 * r, 2 * r);
+      tr.life -= dtMs / 450;
+    }
+    this.trails = this.trails.filter((t) => t.life > 0);
     // Enemies + shadows.
     this.hpG.clear();
-    this.shadowG.clear();
     for (const e of sim.enemies) {
       let sp = this.enemySprites.get(e.id);
       if (!sp) {
@@ -365,7 +424,12 @@ export class SimView {
       }
       const k = KIND_SCALE[e.kind];
       sp.setPosition(sx(e.x), sy(e.y));
-      this.shadowG.fillStyle(0x000000, 0.35).fillEllipse(sx(e.x) + 2, sy(e.y) + 3.5, 11 * k, 6.5 * k);
+      let sh = this.shadows.get(e.id);
+      if (!sh) {
+        sh = scene.add.image(0, 0, 'shadow').setDepth(5.8).setAlpha(0.8).setScale(0.36 * k, 0.4 * k);
+        this.shadows.set(e.id, sh);
+      }
+      sh.setPosition(sx(e.x) + 2, sy(e.y) + 3.5);
       if (e.vx * e.vx + e.vy * e.vy > 0.05) {
         const target = Math.atan2(e.vy, e.vx);
         let d = target - sp.rotation;
@@ -385,12 +449,20 @@ export class SimView {
         this.hpG.fillStyle(e.hp / e.maxHp > 0.4 ? 0x4dff9a : 0xff4d5e).fillRect(x, y, (w * Math.max(0, e.hp)) / e.maxHp, 2);
       }
     }
+    // Drop shadows of enemies that are gone.
+    if (this.shadows.size > sim.enemies.length) {
+      const alive = new Set(sim.enemies.map((e) => e.id));
+      for (const [id, sh] of this.shadows) if (!alive.has(id)) (sh.destroy(), this.shadows.delete(id));
+    }
     // Turret level pips.
-    for (const t of sim.turrets) for (let l = 1; l < t.level; l++) this.hpG.fillStyle(0xffd166).fillCircle(sx(t.x) - 4 + (l - 1) * 8, sy(t.y) + 10, 2);
-    // Doors (state sync; slam effects come from events).
+    for (const t of sim.turrets) for (let l = 1; l < t.level; l++) this.hpG.fillStyle(0xffd166).fillRect(sx(t.x) - 6 + (l - 1) * 8, sy(t.y) + 8, 4, 4);
+    // Doors (state sync; slam effects come from events) and their lamps.
     sim.grid.doors.forEach((d, i) => {
       const key = d.closed ? 'shutterClosed' : 'shutterOpen';
       for (const im of this.doorSprites[i]) if (im.texture.key !== key) im.setTexture(key);
+      const col = sim.doors[i].overheated ? 0xffb020 : d.closed ? 0xff4d5e : 0x4dff9a;
+      const pulse = 0.75 + 0.25 * Math.sin(this.time * (d.closed ? 0.012 : 0.004) + i);
+      for (const l of this.lamps[i]) l.setTint(col).setAlpha(pulse);
     });
     this.coreRing.rotation += dtMs * 0.0012 * (1 + (1 - sim.coreHp / 100) * 2);
     // Door heat glow, tracers, lightning.
@@ -453,7 +525,7 @@ export class SimView {
       const cx = sx(x) + TILE / 2, cy = sy(y) + TILE / 2;
       const ex = cx + (DX[best] / len) * TILE * 0.38, ey = cy + (DY[best] / len) * TILE * 0.38;
       o.lineBetween(cx - (DX[best] / len) * TILE * 0.22, cy - (DY[best] / len) * TILE * 0.22, ex, ey);
-      o.fillStyle(color, alpha * 1.4).fillCircle(ex, ey, 1.3);
+      o.fillStyle(color, alpha * 1.4).fillRect(ex - 1.2, ey - 1.2, 2.4, 2.4);
     }
   }
 
@@ -465,7 +537,19 @@ export class SimView {
       o.fillStyle(0xf778ba, 0.3 * ((this.dirtyFlash.until - this.time) / 600));
       for (const t of this.dirtyFlash.tiles) o.fillRect(sx(t % g.w), sy(Math.floor(t / g.w)), TILE, TILE);
     }
-    if (this.showOverlay) this.drawField(o, this.sim.nav.field.dist, 0x9fb3d1, 0.5);
+    // Field arrows are only redrawn when the field changes (thousands of lines per redraw).
+    const mode = this.scanField ? 'scan' : this.showOverlay ? 'overlay' : 'none';
+    const key = `${mode}:${this.sim.gridChanges}`;
+    if (key !== this.fieldKey) {
+      this.fieldKey = key;
+      this.fieldRT.clear();
+      if (mode !== 'none') {
+        const fg = this.fieldScratch;
+        fg.clear();
+        this.drawField(fg, this.sim.nav.field.dist, mode === 'scan' ? 0x38d6ff : 0x9fb3d1, mode === 'scan' ? 0.35 : 0.5);
+        this.fieldRT.draw(fg, -MAP_X, -MAP_Y);
+      }
+    }
   }
 
   static shake(scene: Phaser.Scene, ms: number, intensity: number): void {
@@ -503,6 +587,54 @@ export function bakeMapTexture(scene: Phaser.Scene, sim: GameSim): void {
       c.fillStyle = rg;
       c.fillRect((x - r) * T, (y - r) * T, 2 * r * T, 2 * r * T);
     };
+    // Set dressing: floor vents, cables and hazard bands in front of each doorway (seeded per map).
+    let seed = [...sim.map.id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const free = (x: number, y: number) => g.inBounds(x, y) && !g.wall[g.idx(x, y)] && !g.isDoorTile(g.idx(x, y)) && !sim.goal[g.idx(x, y)];
+    for (let k = 0; k < 14; k++) {
+      const x = 6 + Math.floor(rnd() * (g.w - 10)), y = 2 + Math.floor(rnd() * (g.h - 4));
+      if (!free(x, y) || !free(x + 1, y)) continue;
+      c.fillStyle = 'rgba(0,0,0,0.45)';
+      c.fillRect(x * T + 3, y * T + 6, 2 * T - 6, T - 12);
+      c.fillStyle = 'rgba(120,140,170,0.16)';
+      for (let sl = 0; sl < 6; sl++) c.fillRect(x * T + 6 + sl * 9, y * T + 8, 4, T - 16);
+    }
+    c.lineCap = 'round';
+    for (let k = 0; k < 7; k++) {
+      const x0 = 6 + rnd() * (g.w - 12), y0 = 2 + rnd() * (g.h - 4), x1 = x0 + (rnd() - 0.5) * 14, y1 = y0 + (rnd() - 0.5) * 10;
+      const mx = (x0 + x1) / 2 + (rnd() - 0.5) * 6, my = (y0 + y1) / 2 + (rnd() - 0.5) * 6;
+      for (const [w, col] of [[7, 'rgba(0,0,0,0.5)'], [4, k % 3 === 0 ? 'rgba(170,60,40,0.55)' : 'rgba(40,52,70,0.9)'], [1.2, 'rgba(255,255,255,0.08)']] as const) {
+        c.strokeStyle = col;
+        c.lineWidth = w;
+        c.beginPath();
+        c.moveTo(x0 * T, y0 * T);
+        c.quadraticCurveTo(mx * T, my * T, x1 * T, y1 * T);
+        c.stroke();
+      }
+    }
+    for (const d of g.doors) {
+      const xs = d.tiles.map((t) => t % g.w), ys = d.tiles.map((t) => (t / g.w) | 0);
+      const y0 = Math.min(...ys), y1 = Math.max(...ys);
+      for (const bx of [Math.min(...xs) - 2, Math.max(...xs) + 2]) {
+        c.save();
+        c.globalAlpha = 0.28;
+        c.beginPath();
+        c.rect(bx * T + T * 0.25, y0 * T, T * 0.5, (y1 - y0 + 1) * T);
+        c.clip();
+        c.fillStyle = '#f2b705';
+        c.fillRect(bx * T, y0 * T, T, (y1 - y0 + 1) * T);
+        c.fillStyle = '#16181d';
+        for (let k = y0 * T - T; k < (y1 + 2) * T; k += 12) {
+          c.beginPath();
+          c.moveTo(bx * T, k);
+          c.lineTo(bx * T, k + 6);
+          c.lineTo(bx * T + T, k + 6 + T);
+          c.lineTo(bx * T + T, k + T);
+          c.fill();
+        }
+        c.restore();
+      }
+    }
     // Spawn haze, core glow, light pools at each doorway.
     const s = sim.map.spawn;
     const grad = c.createLinearGradient(0, 0, (s.x1 + 4) * T, 0);

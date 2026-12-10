@@ -531,6 +531,28 @@ export function textureJobs(scene: Phaser.Scene): Array<() => void> {
     c.arc(cx, cy, 3, 0, Math.PI * 2);
     c.fill();
   }));
+  jobs.push(() => make(scene, 'scorch', 48, 48, (c) => {
+    const g = c.createRadialGradient(24, 24, 2, 24, 24, 22);
+    g.addColorStop(0, 'rgba(8,6,6,0.75)');
+    g.addColorStop(0.6, 'rgba(12,10,10,0.35)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.beginPath();
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2, r = 14 + ((k * 7) % 5) * 2;
+      c.lineTo(24 + Math.cos(a) * r, 24 + Math.sin(a) * r);
+    }
+    c.fill();
+  }));
+  jobs.push(() => make(scene, 'plate', 52, 52, (c) => {
+    c.fillStyle = 'rgba(255,255,255,0.22)';
+    c.beginPath();
+    c.arc(26, 26, 23, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.8)';
+    c.lineWidth = 3;
+    c.stroke();
+  }));
   jobs.push(() => make(scene, 'pip', 8, 8, (c) => {
     c.fillStyle = '#ffd166';
     c.beginPath();

@@ -99,6 +99,10 @@ export interface MapDef {
   tutorial?: boolean;
   /** Overrides ECONOMY.startScrap. */
   startScrap?: number;
+  /** Turrets that only become available from a given wave (the tutorial teaches the Gatling first). */
+  turretUnlockWave?: Partial<Record<TurretKind, number>>;
+  /** Total stars (across all sectors) needed to unlock this map. */
+  unlockStars?: number;
 }
 
 const g = (kind: EnemyKind, count: number, intervalS: number, delayS = 0): WaveGroup => ({ kind, count, intervalS, delayS });
@@ -150,8 +154,8 @@ export const endlessHpScale = (n: number): number => 1 + 0.1 * Math.max(0, n - 3
 const TWIN_GATES_WAVES: WaveGroup[][] = [
   [g('grunt', 5, 1.6)],
   [g('grunt', 8, 1.1), g('runner', 4, 0.8, 6)],
-  [g('runner', 12, 0.5), g('grunt', 6, 1.0, 3)],
-  [g('grunt', 12, 0.7), g('swarmer', 16, 0.15, 6), g('runner', 10, 0.4, 10)],
+  [g('runner', 8, 0.6), g('grunt', 5, 1.1, 3)],
+  [g('grunt', 10, 0.8), g('swarmer', 12, 0.18, 6), g('runner', 8, 0.45, 10)],
   [g('brute', 1, 1), g('grunt', 14, 0.6, 2), g('runner', 14, 0.35, 8)],
   [g('swarmer', 30, 0.12), g('grunt', 16, 0.5, 3), g('runner', 12, 0.3, 9)],
   [g('brute', 2, 3.0), g('runner', 28, 0.2, 2), g('grunt', 16, 0.45, 6)],
@@ -174,12 +178,15 @@ export const MAPS: MapDef[] = [
     spawn: { x0: 1, x1: 3, y0: 2, y1: 37 },
     noBuildX: 5,
     tutorial: true,
+    startScrap: 150,
+    turretUnlockWave: { mortar: 4, tesla: 5 },
     waves: TWIN_GATES_WAVES,
   },
   {
     id: 'gauntlet',
     name: 'The Gauntlet',
     blurb: 'Two walls deep. Hold the outer gates, then the last door.',
+    unlockStars: 1,
     build: () =>
       levelFrom({
         dividers: [
@@ -214,6 +221,7 @@ export const MAPS: MapDef[] = [
     id: 'crossfire',
     name: 'Crossfire',
     blurb: 'Three doors split the horde. Close one and the others flood.',
+    unlockStars: 3,
     startScrap: 200,
     build: () =>
       levelFrom({
@@ -247,6 +255,7 @@ export const MAPS: MapDef[] = [
     id: 'endless',
     name: 'Endless',
     blurb: 'Twin Gates, no last wave. How long can the core hold?',
+    unlockStars: 1,
     build: twinGates,
     core: { x: 54, y: 18, w: 4, h: 4 },
     spawn: { x0: 1, x1: 3, y0: 2, y1: 37 },

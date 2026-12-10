@@ -66,3 +66,19 @@ export function fadeIn(scene: Phaser.Scene): void {
 export function setCurrentScene(key: string): void {
   window.__game.scene = key;
 }
+
+/** Achievement toast that slides down from the top centre. */
+export function toast(scene: Phaser.Scene, title: string, body: string, index = 0): void {
+  const c = scene.add.container(640, -60).setDepth(200);
+  const g = scene.add.graphics();
+  g.fillStyle(0x0d121b, 0.96).fillRoundedRect(-200, -32, 400, 64, 14);
+  g.lineStyle(2, 0xffd166).strokeRoundedRect(-200, -32, 400, 64, 14);
+  const star = scene.add.image(-168, 0, 'star').setScale(0.7);
+  const t = scene.add.text(-140, -12, `ACHIEVEMENT · ${title}`, { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#ffd166' }).setOrigin(0, 0.5);
+  const b = scene.add.text(-140, 12, body, { fontFamily: FONT, fontSize: '13px', color: '#e8eef7' }).setOrigin(0, 0.5);
+  c.add([g, star, t, b]);
+  scene.tweens.add({ targets: c, y: 52 + index * 72, duration: 420, delay: index * 250, ease: 'Back.easeOut' });
+  scene.tweens.add({ targets: star, angle: 360, duration: 900, delay: 300 + index * 250 });
+  scene.tweens.add({ targets: c, y: -80, delay: 3400 + index * 250, duration: 400, ease: 'Cubic.easeIn', onComplete: () => c.destroy() });
+  audio.play('win');
+}

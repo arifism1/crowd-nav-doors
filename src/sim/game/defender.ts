@@ -46,7 +46,8 @@ export class ScriptedDefender {
   private nextKind(): TurretKind {
     if (this.skill === 'scatter') return 'gatling';
     const seq: TurretKind[] = this.skill === 'fortify' ? ['gatling', 'tesla', 'gatling', 'mortar', 'tesla', 'gatling'] : ['gatling', 'gatling', 'tesla', 'mortar', 'gatling'];
-    return seq[this.builds % seq.length];
+    const k = seq[this.builds % seq.length];
+    return this.sim.isUnlocked(k) ? k : 'gatling';
   }
 
   private candidates(kind: TurretKind): Array<[number, number]> {
@@ -82,8 +83,11 @@ export class ScriptedDefender {
     const s = this.sim;
     const kind = this.nextKind();
     if (s.scrap < TURRETS[kind].cost) return;
-    for (const [x, y] of this.candidates(kind).slice(0, 80)) {
+    let tries = 0;
+    for (const [x, y] of this.candidates(kind)) {
       const tile = s.grid.idx(x, y);
+      if (s.grid.solid[tile] || s.grid.isDoorTile(tile)) continue; // cheap rejects before the path check
+      if (++tries > 12) break;
       if (s.checkBuild([tile], TURRETS[kind].cost) === null && s.placeTurret(x, y, kind)) {
         this.builds++;
         return;

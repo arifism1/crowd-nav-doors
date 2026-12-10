@@ -33,10 +33,14 @@ test('boots to the title, plays a round of input through menus and the game, no 
   await page.keyboard.press('F1');
   await page.keyboard.press('Space');
   await page.waitForTimeout(600);
+  // Pause toggles (the game may already have auto-paused if the headless page lost focus).
+  const was = (await game(page)).paused;
   await page.keyboard.press('p');
-  await page.waitForFunction(() => (window as unknown as { __game: G }).__game.paused === true);
-  await page.keyboard.press('p');
-  await page.waitForFunction(() => (window as unknown as { __game: G }).__game.paused === false);
+  await page.waitForFunction((w) => (window as unknown as { __game: G }).__game.paused === !w, was);
+  if (!was) {
+    await page.keyboard.press('p');
+    await page.waitForFunction(() => (window as unknown as { __game: G }).__game.paused === false);
+  }
   const s1 = (await game(page)).simFrame;
   await page.waitForTimeout(400);
   expect((await game(page)).simFrame).toBeGreaterThan(s1);
