@@ -35,7 +35,7 @@ export const TURRETS: Record<TurretKind, TurretDef> = {
 export const BARRICADE = { cost: 10, hp: 200, length: 3 };
 
 export const ECONOMY = {
-  startScrap: 110,
+  startScrap: 120,
   waveClearBonus: 20,
   waveBonusPerWave: 4,
   earlyCallBonusPerS: 2,

@@ -177,7 +177,7 @@ export class GameScene extends Phaser.Scene {
       (this.texts[k] = this.add.text(x, y, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: bold ? 'bold' : 'normal' }).setOrigin(origin, 0.5).setDepth(31));
     t('wave', 16, 20, 20, COL.text, true);
     t('phase', 170, 20, 15, COL.muted);
-    t('core', 512, 20, 14, COL.text, true, 0.5);
+    t('core', 860, 20, 14, COL.text, true, 0.5);
     t('scrap', PANEL_X + 58, 86, 30, COL.scrap, true);
     t('energy', PANEL_X + 58, 140, 14, COL.text, true);
     t('buildHdr', PANEL_X + 18, 184, 13, COL.muted, true);
@@ -190,7 +190,7 @@ export class GameScene extends Phaser.Scene {
     this.texts.keys.setText('Esc pause · F1 overlay · M mute');
     this.add.image(PANEL_X + 34, 86, 'iconScrap').setDepth(31);
     this.add.image(PANEL_X + 34, 140, 'iconEnergy').setDepth(31).setScale(0.8);
-    this.add.image(392, 20, 'iconCore').setDepth(31).setScale(0.8);
+    this.add.image(740, 20, 'iconCore').setDepth(31).setScale(0.8);
     const cardDefs: Array<[Mode, string, string, string]> = [
       ['turret', 'GATLING', `${TURRETS.gatling.cost}`, '1'],
       ['barricade', 'BARRICADE', `${BARRICADE.cost}`, '2'],
@@ -281,13 +281,19 @@ export class GameScene extends Phaser.Scene {
     g.lineStyle(2, 0x222c3d).lineBetween(PANEL_X, 0, PANEL_X, GAME_H);
     // Core HP bar.
     const hp = s.coreHp / 100;
-    g.fillStyle(0x1a2130).fillRoundedRect(412, 11, 200, 18, 9);
-    g.fillStyle(hp > 0.5 ? COL.accentN : hp > 0.25 ? COL.warnN : COL.badN).fillRoundedRect(412, 11, Math.max(18, 200 * hp), 18, 9);
-    this.texts.core.setText(`CORE ${Math.ceil(s.coreHp)}`).setX(512);
+    g.fillStyle(0x1a2130).fillRoundedRect(760, 11, 200, 18, 9);
+    g.fillStyle(hp > 0.5 ? COL.accentN : hp > 0.25 ? COL.warnN : COL.badN).fillRoundedRect(760, 11, Math.max(18, 200 * hp), 18, 9);
+    this.texts.core.setText(`CORE ${Math.ceil(s.coreHp)}`);
     // Wave.
     this.texts.wave.setText(`WAVE ${Math.max(1, s.wave)}/${s.totalWaves}`);
+    let next = '';
+    if (s.phase === 'build' && s.wave < s.totalWaves) {
+      const counts = new Map<string, number>();
+      for (const gr of s.map.waves[s.wave]) counts.set(ENEMIES[gr.kind].name, (counts.get(ENEMIES[gr.kind].name) ?? 0) + gr.count);
+      next = '  —  ' + [...counts].map(([n, c]) => `${c} ${n}${c > 1 ? 's' : ''}`).join(' · ');
+    }
     this.texts.phase.setText(
-      s.phase === 'build' ? `${s.wave === 0 ? 'First wave' : 'Next wave'} in ${Math.ceil(s.buildTimerF / FPS)}s` : s.phase === 'wave' ? `${s.enemies.length} hostiles inbound` : '',
+      s.phase === 'build' ? `${s.wave === 0 ? 'First wave' : 'Next wave'} in ${Math.ceil(s.buildTimerF / FPS)}s${next}` : s.phase === 'wave' ? `${s.enemies.length} hostiles inbound` : '',
     );
     // Scrap + energy.
     this.texts.scrap.setText(`${s.scrap}`);
