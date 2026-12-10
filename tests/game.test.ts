@@ -42,13 +42,14 @@ describe('game sim', () => {
   it('refuses builds that would seal the path and charges scrap for valid ones', () => {
     const sim = new GameSim(MAPS[0], 1);
     const s0 = sim.scrap;
-    expect(sim.placeBarricade(20, 20, true)).toBe(true);
+    expect(sim.placeBarricade(12, 25, true)).toBe(true);
     expect(sim.scrap).toBe(s0 - 10);
     sim.scrap = 10_000;
     // Wall off the whole column right of the doors: the last piece must be refused.
-    let refused = false;
-    for (let y = 1; y < 39 && !refused; y += 3) if (!sim.placeBarricade(43, y + 1, false)) refused = sim.events.some((e) => e.t === 'denied' && e.reason === 'That would seal the path');
-    expect(refused).toBe(true);
+    for (let y = 2; y <= 35; y += 3) expect(sim.placeBarricade(43, y, false)).toBe(true);
+    expect(sim.placeBarricade(43, 38, true)).toBe(true);
+    expect(sim.placeBarricade(43, 37, true)).toBe(false);
+    expect(sim.events.at(-1)).toEqual({ t: 'denied', reason: 'That would seal the path' });
   });
 
   it('slamming a door costs energy, builds heat and overheats into a forced open', () => {
