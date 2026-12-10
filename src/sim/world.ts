@@ -301,9 +301,11 @@ export class World {
     return h.digest();
   }
 
-  metrics(): RunMetrics {
+  /** Summarise the run. `timing` overrides the per-frame ms arrays (bench: per-frame median over repetitions). */
+  metrics(timing?: { navMs: number[]; avoidMs: number[] }): RunMetrics {
     const frames = this.frame;
-    const nav = this.navMs;
+    const nav = timing?.navMs ?? this.navMs;
+    const avoidMs = timing?.avoidMs ?? this.avoidMs;
     const sorted = [...nav].sort((a, b) => a - b);
     const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * (sorted.length - 1)))];
     let shutterWorst = 0;
@@ -331,7 +333,7 @@ export class World {
       navMsP99: q(0.99),
       navMsMax: sorted[sorted.length - 1] ?? 0,
       shutterWorstMs: shutterWorst,
-      avoidMsMean: mean(this.avoidMs),
+      avoidMsMean: mean(avoidMs),
       maxPushS: this.maxPushF / FPS,
       timeToArenaS: this.allReachedFrame >= 0 ? this.allReachedFrame / FPS : null,
       reachedCount: this.reachedCount,
@@ -358,4 +360,34 @@ export function runSeed(opts: WorldOptions & { durationS: number }): RunMetrics 
   const w = new World(opts);
   w.run(opts.durationS);
   return w.metrics();
+}
+
+const median = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
+ * Run the same seed `reps` times. The sim is deterministic, so every repetition does identical
+ * work (asserted via the state hash); per-frame timings are the median across repetitions, which
+ * removes one-off OS/GC noise while keeping costs that recur in every repetition.
+ */
+export function runSeedReps(opts: WorldOptions & { durationS: number }, reps: number): RunMetrics {
+  const worlds: World[] = [];
+  for (let r = 0; r < reps; r++) {
+    const w = new World(opts);
+    w.run(opts.durationS);
+    worlds.push(w);
+  }
+  const h0 = worlds[0].hash();
+  for (const w of worlds) if (w.hash() !== h0) throw new Error(`non-deterministic run (seed ${opts.seed})`);
+  const frames = worlds[0].frame;
+  const navMs: number[] = new Array(frames);
+  const avoidMs: number[] = new Array(frames);
+  for (let f = 0; f < frames; f++) {
+    navMs[f] = median(worlds.map((w) => w.navMs[f]));
+    avoidMs[f] = median(worlds.map((w) => w.avoidMs[f]));
+  }
+  return worlds[0].metrics({ navMs, avoidMs });
 }

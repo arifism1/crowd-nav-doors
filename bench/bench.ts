@@ -1,14 +1,15 @@
 /**
  * Headless benchmark. One JSON file per (approach, avoidance) with per-seed metrics.
  *   npx tsx bench/bench.ts --approach A|B0|B|C[,..] --avoid on|off[,..] --seeds 1,2,3,101,102,103 --duration 60 --out results/raw
- *   --quick: seed 1 only, 10 s sim (smoke check; never commit quick output)
+ *   --reps 5: repeat each seed; per-frame ms is the median over repetitions
+ *   --quick: seed 1 only, 10 s sim, 1 rep (smoke check; never commit quick output)
  */
 import { execSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { APPROACHES, type ApproachId } from '../src/sim/nav';
-import { runSeed, type RunMetrics } from '../src/sim/world';
+import { runSeed, runSeedReps, type RunMetrics } from '../src/sim/world';
 
 const TUNING = [1, 2, 3];
 const HELD_OUT = [101, 102, 103];
@@ -31,6 +32,7 @@ const avoids = (arg('avoid') ?? 'off,on').split(',').map((s) => {
 const seeds = quick ? [1] : (arg('seeds') ?? [...TUNING, ...HELD_OUT].join(',')).split(',').map(Number);
 const durationS = quick ? 10 : Number(arg('duration') ?? 60);
 const outDir = arg('out') ?? 'results/raw';
+const reps = quick ? 1 : Number(arg('reps') ?? 5);
 
 let gitSha = 'unknown';
 try {
@@ -48,7 +50,7 @@ for (const approach of approaches) {
     const runs: RunMetrics[] = [];
     for (const seed of seeds) {
       const s0 = performance.now();
-      const m = runSeed({ seed, approach, avoidance, durationS });
+      const m = runSeedReps({ seed, approach, avoidance, durationS }, reps);
       runs.push(m);
       const tta = m.timeToArenaS === null ? `not reached (${m.reachedCount}/60)` : `${m.timeToArenaS.toFixed(2)} s`;
       console.log(
@@ -65,6 +67,8 @@ for (const approach of approaches) {
       avoidance,
       quick,
       durationS,
+      reps,
+      timing: 'per-frame median over reps (deterministic sim, identical work each rep)',
       seeds,
       seedSets: { tuning: TUNING, heldOut: HELD_OUT },
       env: {
