@@ -6,7 +6,7 @@
 
 **A real-time gate-defense game about bending a crowd.** Hordes pour toward your reactor core through shuttered doorways. Slam a shutter or drop a barricade and the whole crowd re-routes live, straight into your turrets. The crowd is steered by an incrementally repaired flow field, chosen by seeded benchmarks against per-agent A*, a full-rebuild flow field and a time-sliced hybrid.
 
-**[Play it in the browser](https://gamedev-portfolio-eight.vercel.app/play/crowd-nav-doors/)** · [game page](https://gamedev-portfolio-eight.vercel.app/games/crowd-nav-doors/)
+**[Play it in the browser](https://gamedev-portfolio-eight.vercel.app/play/crowd-nav-doors/)** · [study page](https://gamedev-portfolio-eight.vercel.app/studies/crowd-nav-doors/)
 
 > **Key findings** (from [`results/summary.json`](results/summary.json): mean [95% CI] over 6 seeds, Apple M2)
 > - **Worst nav frame at a shutter change:** 0.233 [0.217, 0.261] ms (B), vs 4.234 [3.921, 4.542] ms for per-agent A*. Budget 1 ms.
@@ -48,7 +48,7 @@ The benchmark question, on a fixed 64×40 level with two timed shutters, seeded 
 
 ## Play
 
-**[Play in the browser](https://gamedev-portfolio-eight.vercel.app/play/crowd-nav-doors/)** · [Game page with trailer and controls](https://gamedev-portfolio-eight.vercel.app/games/crowd-nav-doors/)
+**[Play in the browser](https://gamedev-portfolio-eight.vercel.app/play/crowd-nav-doors/)** · [Study page with every result, the run metadata and the playable game](https://gamedev-portfolio-eight.vercel.app/studies/crowd-nav-doors/)
 
 | Input | Action |
 |---|---|
