@@ -56,6 +56,7 @@ export class GameScene extends Phaser.Scene {
   private doorG!: Phaser.GameObjects.Graphics;
   private texts: Record<string, Phaser.GameObjects.Text> = {};
   private zones: Array<{ zone: Phaser.GameObjects.Zone; act: () => void }> = [];
+  private cardObjs: Array<{ icons: Phaser.GameObjects.Image[]; name: Phaser.GameObjects.Text; desc: Phaser.GameObjects.Text; key: Phaser.GameObjects.Text; lock: Phaser.GameObjects.Image; descText: string; locked: boolean }> = [];
   private tipText!: Phaser.GameObjects.Text;
   private tipsShown = new Set<string>();
   private overlayG!: Phaser.GameObjects.Graphics;
@@ -89,6 +90,7 @@ export class GameScene extends Phaser.Scene {
     Object.assign(this, { acc: 0, mode: 'none', ending: false, slowmo: 1, speed: 1, hitStop: 0, selected: null, scanHeld: false, scanToggle: false, previewKey: '' });
     this.tipsShown = new Set();
     this.zones = [];
+    this.cardObjs = [];
     this.texts = {};
     this.whyText = undefined;
     const map = MAPS.find((m) => m.id === this.mapId)!;
@@ -309,15 +311,18 @@ export class GameScene extends Phaser.Scene {
     BUILD.forEach((b, i) => {
       const y = 152 + i * 52;
       this.zone(X + 16, y, 224, 46, () => this.selectBuild(b.mode));
-      if (b.mode === 'barricade') this.add.image(X + 40, y + 23, 'barricade').setDepth(32).setScale(0.9);
+      const icons: Phaser.GameObjects.Image[] = [];
+      if (b.mode === 'barricade') icons.push(this.add.image(X + 40, y + 23, 'barricade').setDepth(32).setScale(0.9));
       else {
-        this.add.image(X + 40, y + 23, 'turretBase').setDepth(32).setScale(0.7);
-        this.add.image(X + 40, y + 23, b.mode === 'gatling' ? 'turretGun' : b.mode === 'mortar' ? 'turretMortar' : 'turretTesla').setOrigin(b.mode === 'gatling' ? 0.32 : 0.5, 0.5).setDepth(32.5).setScale(0.7).setRotation(-0.5);
+        icons.push(this.add.image(X + 40, y + 23, 'turretBase').setDepth(32).setScale(0.7));
+        icons.push(this.add.image(X + 40, y + 23, b.mode === 'gatling' ? 'turretGun' : b.mode === 'mortar' ? 'turretMortar' : 'turretTesla').setOrigin(b.mode === 'gatling' ? 0.32 : 0.5, 0.5).setDepth(32.5).setScale(0.7).setRotation(-0.5));
       }
-      this.add.text(X + 66, y + 14, b.name, { fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: COL.text }).setOrigin(0, 0.5).setDepth(32);
-      this.add.text(X + 66, y + 32, b.mode === 'barricade' ? `${b.cost} · re-routes the crowd` : `${b.cost} · ${TURRETS[b.mode].blurb}`, { fontFamily: FONT, fontSize: '11px', color: COL.scrap }).setOrigin(0, 0.5).setDepth(32);
-      this.add.text(X + 228, y + 14, b.key, { fontFamily: MONO, fontSize: '13px', color: COL.muted }).setOrigin(0.5).setDepth(32);
-      this.txt(`lock${i}`, X + 128, y + 23, 13, COL.warn, true, 0.5).setDepth(33);
+      const name = this.add.text(X + 66, y + 14, b.name, { fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: COL.text }).setOrigin(0, 0.5).setDepth(32);
+      const descText = b.mode === 'barricade' ? `${b.cost} · re-routes the crowd` : `${b.cost} · ${TURRETS[b.mode].blurb}`;
+      const desc = this.add.text(X + 66, y + 32, descText, { fontFamily: FONT, fontSize: '11px', color: COL.scrap }).setOrigin(0, 0.5).setDepth(32);
+      const key = this.add.text(X + 228, y + 14, b.key, { fontFamily: MONO, fontSize: '13px', color: COL.muted }).setOrigin(0.5).setDepth(32);
+      const lock = this.add.image(X + 228, y + 31, 'lock').setDepth(33).setScale(0.55).setVisible(false);
+      this.cardObjs[i] = { icons, name, desc, key, lock, descText, locked: false };
     });
     // Info panel (selection or next wave).
     this.txt('infoHdr', X + 18, 372, 12, COL.muted, true);
@@ -521,9 +526,18 @@ export class GameScene extends Phaser.Scene {
       g.fillStyle(sel ? 0x1d3a4d : 0x182030, 1).fillRoundedRect(X + 16, y, 224, 46, 9);
       g.lineStyle(2, sel ? COL.accentN : afford ? 0x2e3b52 : 0x3a2530, 1).strokeRoundedRect(X + 16, y, 224, 46, 9);
       if (!afford) g.fillStyle(0x000000, 0.35).fillRoundedRect(X + 16, y, 224, 46, 9);
+      // Locked turret: dimmed card, lock icon, readable name; the description says when it unlocks.
       const locked = b.mode !== 'barricade' && !s.isUnlocked(b.mode);
-      if (locked) g.fillStyle(0x05080c, 0.82).fillRoundedRect(X + 16, y, 224, 46, 9);
-      this.texts[`lock${i}`].setText(locked ? `UNLOCKS ON WAVE ${s.map.turretUnlockWave?.[b.mode as TurretKind]}` : '');
+      if (locked) g.fillStyle(0x05080c, 0.45).fillRoundedRect(X + 16, y, 224, 46, 9);
+      const c = this.cardObjs[i];
+      if (c && c.locked !== locked) {
+        c.locked = locked;
+        for (const im of c.icons) im.setAlpha(locked ? 0.3 : 1);
+        c.name.setAlpha(locked ? 0.6 : 1);
+        c.key.setAlpha(locked ? 0.4 : 1);
+        c.lock.setVisible(locked);
+        c.desc.setText(locked ? `Unlocks on wave ${s.map.turretUnlockWave?.[b.mode as TurretKind]}` : c.descText).setColor(locked ? COL.warn : COL.scrap);
+      }
     });
     // Info panel.
     g.fillStyle(0x161d2b, 1).fillRoundedRect(X + 16, 360, 224, 188, 10);

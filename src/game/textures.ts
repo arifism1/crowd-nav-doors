@@ -553,6 +553,20 @@ export function textureJobs(scene: Phaser.Scene): Array<() => void> {
     c.lineWidth = 3;
     c.stroke();
   }));
+  jobs.push(() => make(scene, 'lock', 24, 28, (c) => {
+    c.strokeStyle = '#ffb020';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.arc(12, 11, 6, Math.PI, 0);
+    c.lineTo(18, 14);
+    c.moveTo(6, 14);
+    c.lineTo(6, 11);
+    c.stroke();
+    c.fillStyle = '#ffb020';
+    c.fillRect(3, 13, 18, 13);
+    c.fillStyle = '#121722';
+    c.fillRect(11, 17, 2, 5);
+  }));
   jobs.push(() => make(scene, 'pip', 8, 8, (c) => {
     c.fillStyle = '#ffd166';
     c.beginPath();

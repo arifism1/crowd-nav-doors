@@ -32,6 +32,7 @@ const game = new Phaser.Game({
   scene: [BootScene, TitleScene, MapSelectScene, GameScene, PauseScene, SettingsScene, EndScene, InfoScene, AchievementsScene],
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
 });
+(window as unknown as { __phaser: Phaser.Game }).__phaser = game; // QA hook (scene state checks)
 // Frame counter for tests, plus JS work time per frame (prestep -> postrender) for the QA fps log.
 let stepStart = 0;
 const work: number[] = [];

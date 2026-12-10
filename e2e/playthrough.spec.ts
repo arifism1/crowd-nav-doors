@@ -50,6 +50,32 @@ test('blur auto-pauses, resume continues; Escape cancels build before pausing', 
   expect(errors).toEqual([]);
 });
 
+test('640x360 embed: blur + visibilitychange shows the pause overlay, Esc resumes', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.goto('./?play=twin-gates');
+  await waitScene(page, 'Game');
+  await page.waitForFunction(() => (window as unknown as { __game: G }).__game.simFrame > 30);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => (window as unknown as { __game: G }).__game.paused === true);
+  const paused = await page.evaluate(() => {
+    const game = (window as unknown as { Phaser?: unknown; __phaser?: { scene: { isActive(k: string): boolean; isPaused(k: string): boolean } } }).__phaser;
+    return game ? { overlay: game.scene.isActive('Pause'), gamePaused: game.scene.isPaused('Game') } : null;
+  });
+  expect(paused).toEqual({ overlay: true, gamePaused: true });
+  const s0 = (await g(page)).simFrame;
+  await page.waitForTimeout(400);
+  expect((await g(page)).simFrame).toBe(s0); // frozen while paused
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => (window as unknown as { __game: G }).__game.paused === false);
+  await page.waitForTimeout(400);
+  expect((await g(page)).simFrame).toBeGreaterThan(s0);
+  expect(errors).toEqual([]);
+});
+
 test('attract mode at peak: frame rate log', async ({ page }) => {
   await page.goto('./?attract=1&play=crossfire');
   await waitScene(page, 'Game');
