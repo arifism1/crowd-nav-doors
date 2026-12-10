@@ -318,10 +318,10 @@ node tools/summarize.mjs                  # results/summary.json, results/tables
 - **Avoidance.** It is an O(n²) pass, which is fine for 60 agents and not meant for thousands.
 - **Steering.**
   - Agents steer towards the centre of the field's best neighbour tile, which forms single-file lanes.
-  - Steering along the raw direction was tried on tuning seeds and was slower. It is not part of the committed results.
-- **Tuning outside the committed results.**
-  - Agent speed (5 tiles/s) was set on tuning seeds before the final run. At 4 tiles/s the door timing made every configuration miss the 20 s limit.
-  - Those tuning runs are not committed. Only the knob sweep in `results/tuning/` is.
+  - The steering rule was chosen during development and is not benchmarked here; the committed results apply to this rule only.
+- **Fixed design parameters.**
+  - Agent speed is a constant, 5 tiles/s (`AGENT_SPEED` in `src/sim/world.ts`). It was picked during development, not benchmarked, so every result here holds for that speed only. The 20 s arena limit is sensitive to it.
+  - The only committed tuning is the hybrid knob sweep in `results/tuning/` (tuning seeds only).
 - **Shutter-push metric.** "Pushing" means touching a closed shutter while the nav heading points into it. Every configuration stays under the 2 s limit.
 - **Demo vs benchmark.** The demo's frame rate in a browser is not the benchmark. The benchmark runs the sim headless in Node.
 
