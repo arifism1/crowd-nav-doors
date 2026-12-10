@@ -1,6 +1,6 @@
 {
   "project": "crowd-nav-doors",
-  "generatedAt": "2026-12-10T09:23:19.395Z",
+  "generatedAt": "2026-12-10T09:26:07.784Z",
   "seeds": {
     "tuning": [
       1,
@@ -799,8 +799,8 @@
     },
     {
       "title": "Map order from the measured difficulty curve",
-      "choice": "Twin Gates → Crossfire → The Gauntlet",
-      "evidence": "Twin Gates: scatter 4/6 wins, core 35 [12, 57], guard 6/6 wins, core 100 [100, 100], fortify 6/6 wins, core 96 [91, 100]; The Gauntlet: scatter 1/6 wins, core 7 [0, 22], guard 4/6 wins, core 36 [4, 69], fortify 6/6 wins, core 63 [44, 83]; Crossfire: scatter 6/6 wins, core 55 [29, 77], guard 4/6 wins, core 38 [10, 69], fortify 3/6 wins, core 27 [4, 58]. Ordered by total win rate across skills (then mean core HP). The shipped order starts with Twin Gates, which the least sophisticated defender (scatter) wins 4/6 times."
+      "choice": "keep the shipped order Twin Gates → The Gauntlet → Crossfire (the measured order Twin Gates → Crossfire → The Gauntlet differs only by a tie)",
+      "evidence": "Twin Gates: scatter 4/6 wins, core 35 [12, 57], guard 6/6 wins, core 100 [100, 100], fortify 6/6 wins, core 96 [91, 100]; pooled core 77 [60, 91]. The Gauntlet: scatter 1/6 wins, core 7 [0, 22], guard 4/6 wins, core 36 [4, 69], fortify 6/6 wins, core 63 [44, 83]; pooled core 36 [19, 53]. Crossfire: scatter 6/6 wins, core 55 [29, 77], guard 4/6 wins, core 38 [10, 69], fortify 3/6 wins, core 27 [4, 58]; pooled core 40 [24, 56]. Measured order: total win rate across strategies, then mean core HP. The Gauntlet vs Crossfire: guard core 36 [4, 69] vs 38 [10, 69], pooled 36 [19, 53] vs 40 [24, 56]: CIs overlap, so a tie. Tie rule: keep the shipped order when the core-HP CIs overlap for the deciding strategy (guard, the doors-first play the tutorial teaches) and pooled over all strategies. The first sector, Twin Gates, is won by the least sophisticated defender (scatter) 4/6 times."
     }
   ]
 }

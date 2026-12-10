@@ -435,13 +435,41 @@ if (diff) {
     const score = (m) => diff.skills.reduce((acc, k) => acc + winRate(cell(m, k)), 0) * 1000 + stat(diff.rows.filter((r) => r.map === m).map((r) => r.coreHp)).mean;
     return score(b) - score(a);
   });
+  // Tie rule: two sectors whose order differs from the shipped order count as a tie (keep the shipped
+  // order) when their core-HP 95% CIs overlap both for the deciding strategy and pooled over all
+  // strategies. The deciding strategy is 'guard', the doors-first play the tutorial teaches.
+  const DECIDER = diff.skills.includes('guard') ? 'guard' : diff.skills[Math.floor(diff.skills.length / 2)];
+  const hpCI = (m, k) => stat((k ? cell(m, k) : diff.rows.filter((r) => r.map === m)).map((r) => r.coreHp));
+  const overlap = (x, y) => x.lo <= y.hi && y.lo <= x.hi;
+  const shipped = diff.maps; // bench order = the order the sector select ships
+  const swaps = [];
+  for (let i = 0; i < shipped.length; i++)
+    for (let j = i + 1; j < shipped.length; j++)
+      if (order.indexOf(shipped[i]) > order.indexOf(shipped[j])) {
+        const a = shipped[i], b = shipped[j];
+        const tie = overlap(hpCI(a, DECIDER), hpCI(b, DECIDER)) && overlap(hpCI(a), hpCI(b));
+        swaps.push({ a, b, tie });
+      }
+  const matches = swaps.length === 0;
+  const allTies = swaps.every((w) => w.tie);
   const first = diff.maps[0];
   decisions.push({
     title: 'Map order from the measured difficulty curve',
-    choice: order.map((m) => names[m]).join(' → '),
+    choice: matches
+      ? `${shipped.map((m) => names[m]).join(' → ')} (shipped order matches the measurement)`
+      : allTies
+        ? `keep the shipped order ${shipped.map((m) => names[m]).join(' → ')} (the measured order ${order.map((m) => names[m]).join(' → ')} differs only by a tie)`
+        : `reorder to ${order.map((m) => names[m]).join(' → ')} (the shipped order does not match)`,
     evidence:
-      diff.maps.map((m) => `${names[m]}: ` + diff.skills.map((k) => `${k} ${cell(m, k).filter((r) => r.won).length}/${cell(m, k).length} wins, core ${fmtCI(stat(cell(m, k).map((r) => r.coreHp)), 0)}`).join(', ')).join('; ') +
-      `. Ordered by total win rate across skills (then mean core HP). The shipped order starts with ${names[first]}, which the least sophisticated defender (${diff.skills[0]}) wins ${cell(first, diff.skills[0]).filter((r) => r.won).length}/${cell(first, diff.skills[0]).length} times.`,
+      diff.maps.map((m) => `${names[m]}: ` + diff.skills.map((k) => `${k} ${cell(m, k).filter((r) => r.won).length}/${cell(m, k).length} wins, core ${fmtCI(stat(cell(m, k).map((r) => r.coreHp)), 0)}`).join(', ') + `; pooled core ${fmtCI(hpCI(m), 0)}`).join('. ') +
+      `. Measured order: total win rate across strategies, then mean core HP. ` +
+      (matches
+        ? 'It matches the shipped order. '
+        : swaps
+            .map((w) => `${names[w.a]} vs ${names[w.b]}: ${DECIDER} core ${fmtCI(hpCI(w.a, DECIDER), 0)} vs ${fmtCI(hpCI(w.b, DECIDER), 0)}, pooled ${fmtCI(hpCI(w.a), 0)} vs ${fmtCI(hpCI(w.b), 0)}: ${w.tie ? 'CIs overlap, so a tie' : 'no overlap'}`)
+            .join('; ') + '. ') +
+      `Tie rule: keep the shipped order when the core-HP CIs overlap for the deciding strategy (${DECIDER}, the doors-first play the tutorial teaches) and pooled over all strategies. ` +
+      `The first sector, ${names[first]}, is won by the least sophisticated defender (${diff.skills[0]}) ${cell(first, diff.skills[0]).filter((r) => r.won).length}/${cell(first, diff.skills[0]).length} times.`,
   });
 }
 
