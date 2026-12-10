@@ -13,7 +13,7 @@ import type { GameSim } from './sim/game/GameSim';
 
 declare global {
   interface Window {
-    __game: { frame: number; simFrame: number; scene: string; paused: boolean; sim?: GameSim; autoplay?: (skill?: 'novice' | 'average' | 'expert') => void };
+    __game: { frame: number; simFrame: number; scene: string; paused: boolean; sim?: GameSim; autoplay?: (skill?: 'scatter' | 'guard' | 'fortify') => void };
   }
 }
 

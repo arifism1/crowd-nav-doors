@@ -85,7 +85,7 @@ describe('game content', () => {
 
   it('the expert scripted defender wins the first map', () => {
     const sim = new GameSim(map('twin-gates'), 1);
-    const d = new ScriptedDefender(sim, 'expert', 1);
+    const d = new ScriptedDefender(sim, 'fortify', 1);
     for (let f = 0; f < 900 * FPS && sim.phase !== 'won' && sim.phase !== 'lost'; f++) {
       d.act();
       sim.step();

@@ -167,6 +167,7 @@ export class GameSim {
     this.doors = this.grid.doors.map(() => ({ heat: 0, overheated: false, openedF: -1e9 }));
     this.rng = mulberry32((seed * 2654435761) >>> 0);
     this.buildTimerF = FIRST_BUILD_S * FPS;
+    this.scrap = map.startScrap ?? ECONOMY.startScrap;
   }
 
   get totalWaves(): number {

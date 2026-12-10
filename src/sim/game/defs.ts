@@ -97,6 +97,8 @@ export interface MapDef {
   endless?: boolean;
   /** Tutorial tips are tied to the first waves of the first map. */
   tutorial?: boolean;
+  /** Overrides ECONOMY.startScrap. */
+  startScrap?: number;
 }
 
 const g = (kind: EnemyKind, count: number, intervalS: number, delayS = 0): WaveGroup => ({ kind, count, intervalS, delayS });
@@ -212,6 +214,7 @@ export const MAPS: MapDef[] = [
     id: 'crossfire',
     name: 'Crossfire',
     blurb: 'Three doors split the horde. Close one and the others flood.',
+    startScrap: 200,
     build: () =>
       levelFrom({
         dividers: [{ x: 36, doors: [[5, 7], [18, 21], [32, 34]] }],

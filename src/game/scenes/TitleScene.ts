@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { DT } from '../../sim/grid';
 import { MAPS } from '../../sim/game/defs';
 import { GameSim } from '../../sim/game/GameSim';
+import { ScriptedDefender } from '../../sim/game/defender';
 import { audio } from '../audio';
 import { COL, FONT, GAME_H, GAME_W, MONO } from '../config';
 import { SimView } from '../SimView';
@@ -12,25 +13,24 @@ export class TitleScene extends Phaser.Scene {
   private sim!: GameSim;
   private view!: SimView;
   private acc = 0;
-  private doorClock = 0;
 
   constructor() {
     super('Title');
   }
 
+  private defender!: ScriptedDefender;
+
   private newAttract(): void {
     this.sim = new GameSim(MAPS[0], 7);
-    this.sim.scrap = 99999;
-    for (const [x, y] of [[44, 6], [44, 13], [44, 27], [44, 34], [50, 16], [50, 24], [36, 9], [36, 30]]) this.sim.placeTurret(x, y);
-    this.sim.placeBarricade(30, 16, false);
-    this.sim.placeBarricade(26, 30, true);
-    this.sim.wave = 3; // attract mode starts on a busy wave
-    this.sim.callWave();
-    for (let k = 0; k < 9 * 60; k++) {
+    this.sim.scrap += 400;
+    this.defender = new ScriptedDefender(this.sim, 'fortify', 7);
+    for (let k = 0; k < 40 * 60; k++) {
       this.sim.coreHp = 100;
+      this.defender.act();
+      if (this.sim.phase === 'build') this.sim.callWave();
       this.sim.step();
+      this.sim.events = [];
     }
-    this.sim.events = [];
   }
 
   create(): void {
@@ -96,13 +96,7 @@ export class TitleScene extends Phaser.Scene {
       const s = this.sim;
       if (s.phase === 'build') s.callWave();
       s.coreHp = 100;
-      this.doorClock += DT;
-      if (this.doorClock > 4.5) {
-        this.doorClock = 0;
-        const closed = s.grid.doors.findIndex((d) => d.closed);
-        if (closed >= 0) s.toggleDoor(closed);
-        else s.toggleDoor(Math.floor(s.frame / 300) % 2);
-      }
+      this.defender.act();
       s.step();
       if (s.phase === 'won') {
         this.scene.restart();

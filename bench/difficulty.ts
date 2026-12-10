@@ -1,6 +1,6 @@
 /**
  * Seeded difficulty curve: every campaign map played to the end by the headless scripted defender
- * at three skill levels (novice / average / expert), 6 seeds each. Deterministic (no timing).
+ * with three strategies (scatter / guard / fortify), 6 seeds each. Deterministic (no timing).
  * Writes results/difficulty/difficulty.json.   npx tsx bench/difficulty.ts [--quick]
  */
 import { execSync } from 'node:child_process';

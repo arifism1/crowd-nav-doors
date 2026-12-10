@@ -2,8 +2,8 @@ import { SHUTTER, TURRETS, type TurretKind } from './defs';
 import type { GameSim } from './GameSim';
 import { mulberry32 } from '../rng';
 
-export type Skill = 'novice' | 'average' | 'expert';
-export const SKILLS: Skill[] = ['novice', 'average', 'expert'];
+export type Skill = 'scatter' | 'guard' | 'fortify';
+export const SKILLS: Skill[] = ['scatter', 'guard', 'fortify'];
 
 interface DoorInfo {
   id: number;
@@ -14,10 +14,11 @@ interface DoorInfo {
 }
 
 /**
- * Headless scripted defender used by the difficulty benchmark and the attract mode.
- *  novice:  gatlings only, placed at random on the board, never slams or barricades, never calls early
- *  average: gatlings + teslas near the doors, one mortar, slams the busiest door, a few barricades
- *  expert:  mixed turrets at door exits, upgrades, barricade chicanes, funnels the crowd into its
+ * Headless scripted defender used by the difficulty benchmark and the attract mode. Three
+ * strategies of increasing sophistication (not a claim about how real players perform):
+ *  scatter: gatlings only, placed at random on the board, never slams or barricades, never calls early
+ *  guard:   gatlings + teslas near the doors, mortars, slams the busiest door, a few barricades
+ *  fortify: mixed turrets at door exits, upgrades, barricade chicanes, funnels the crowd into its
  *           best-covered door, calls waves early
  */
 export class ScriptedDefender {
@@ -43,15 +44,15 @@ export class ScriptedDefender {
   }
 
   private nextKind(): TurretKind {
-    if (this.skill === 'novice') return 'gatling';
-    const seq: TurretKind[] = this.skill === 'expert' ? ['gatling', 'tesla', 'gatling', 'mortar', 'tesla', 'gatling'] : ['gatling', 'gatling', 'tesla', 'mortar', 'gatling'];
+    if (this.skill === 'scatter') return 'gatling';
+    const seq: TurretKind[] = this.skill === 'fortify' ? ['gatling', 'tesla', 'gatling', 'mortar', 'tesla', 'gatling'] : ['gatling', 'gatling', 'tesla', 'mortar', 'gatling'];
     return seq[this.builds % seq.length];
   }
 
   private candidates(kind: TurretKind): Array<[number, number]> {
     const s = this.sim, g = s.grid;
     const out: Array<[number, number, number]> = [];
-    if (this.skill === 'novice') {
+    if (this.skill === 'scatter') {
       // A first-timer: anywhere between the spawn side and the core, in random order.
       const c = s.map.core;
       for (let y = 2; y < g.h - 2; y++)
@@ -64,7 +65,7 @@ export class ScriptedDefender {
             const x = d.cx + dx, y = d.cy + dy;
             if (!g.inBounds(x, y)) continue;
             const dist = Math.hypot(dx, dy);
-            out.push([x, y, Math.abs(dist - want) + (this.skill === 'average' ? this.rng() * 3 : this.rng() * 0.5) + this.coverage(x, y) * 0.8]);
+            out.push([x, y, Math.abs(dist - want) + (this.skill === 'guard' ? this.rng() * 3 : this.rng() * 0.5) + this.coverage(x, y) * 0.8]);
           }
       }
     }
@@ -100,7 +101,7 @@ export class ScriptedDefender {
 
   private barricade(): void {
     const s = this.sim;
-    const limit = this.skill === 'expert' ? 6 : 2;
+    const limit = this.skill === 'fortify' ? 6 : 2;
     if (this.barricades >= limit || s.scrap < 50 || s.turrets.length < this.doors.length * 2) return;
     const d = this.doors[this.barricades % this.doors.length];
     const off = this.barricades < this.doors.length ? -4 : -7;
@@ -116,10 +117,10 @@ export class ScriptedDefender {
 
   private shutters(): void {
     const s = this.sim;
-    if (this.skill === 'novice' || s.phase !== 'wave') return;
+    if (this.skill === 'scatter' || s.phase !== 'wave') return;
     const g = s.grid;
     // Reopen hot doors before they lock.
-    for (const d of this.doors) if (g.doors[d.id].closed && s.doors[d.id].heat > (this.skill === 'expert' ? 82 : 70)) s.toggleDoor(d.id);
+    for (const d of this.doors) if (g.doors[d.id].closed && s.doors[d.id].heat > (this.skill === 'fortify' ? 82 : 70)) s.toggleDoor(d.id);
     if (s.energy < SHUTTER.slamCost) return;
     const load = this.doors.map(() => 0);
     for (const e of s.enemies) {
@@ -134,7 +135,7 @@ export class ScriptedDefender {
       });
       if (best >= 0 && bd < 14) load[best]++;
     }
-    const score = (i: number) => (this.skill === 'expert' ? load[i] * 2 - this.coverage(this.doors[i].cx + 2, this.doors[i].cy) * 3 : load[i]);
+    const score = (i: number) => (this.skill === 'fortify' ? load[i] * 2 - this.coverage(this.doors[i].cx + 2, this.doors[i].cy) * 3 : load[i]);
     const order = this.doors.map((_, i) => i).sort((a, b) => score(b) - score(a));
     for (const i of order) {
       const d = this.doors[i];
@@ -154,10 +155,10 @@ export class ScriptedDefender {
     if (this.tick % 6 === 0) this.shutters();
     if (this.tick % 20 !== 0) return;
     this.build();
-    if (this.skill !== 'novice') this.barricade();
-    if (this.skill === 'expert') this.upgrade();
+    if (this.skill !== 'scatter') this.barricade();
+    if (this.skill === 'fortify') this.upgrade();
     if (s.phase === 'build') {
-      const early = this.skill === 'expert' ? s.buildTimerF < 8 * 60 && s.enemies.length === 0 : this.skill === 'average' && s.buildTimerF < 3 * 60;
+      const early = this.skill === 'fortify' ? s.buildTimerF < 8 * 60 && s.enemies.length === 0 : this.skill === 'guard' && s.buildTimerF < 3 * 60;
       if (early) s.callWave();
     }
   }

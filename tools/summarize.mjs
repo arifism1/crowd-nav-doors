@@ -410,8 +410,8 @@ if (diff) {
   const winRate = (rs) => rs.filter((r) => r.won).length / Math.max(1, rs.length);
   const names = Object.fromEntries(diff.rows.map((r) => [r.map, r.mapName]));
   tables.push({
-    title: `${diff.quick ? '[QUICK] ' : ''}Difficulty: scripted defender at three skill levels, ${diff.seeds.length} seeds per cell (deterministic)`,
-    columns: ['Map', 'Skill', 'Wins', 'Core HP at end', 'Waves cleared'],
+    title: `${diff.quick ? '[QUICK] ' : ''}Difficulty: scripted defender with three strategies (scatter < guard < fortify), ${diff.seeds.length} seeds per cell (deterministic)`,
+    columns: ['Map', 'Defender', 'Wins', 'Core HP at end', 'Waves cleared'],
     rows: diff.maps.flatMap((m) =>
       diff.skills.map((k) => {
         const rs = cell(m, k);
@@ -421,9 +421,9 @@ if (diff) {
   });
   write(
     'difficulty.svg',
-    'Win rate by map and defender skill',
+    'Win rate by map and defender strategy',
     groupedBars({
-      title: 'Win rate by map and scripted defender skill',
+      title: 'Win rate by map and scripted defender strategy',
       subtitle: `${diff.seeds.length} seeds per bar · deterministic headless runs`,
       categories: diff.maps.map((m) => names[m]),
       series: diff.skills.map((k) => ({ name: k, values: diff.maps.map((m) => winRate(cell(m, k))) })),
@@ -441,7 +441,7 @@ if (diff) {
     choice: order.map((m) => names[m]).join(' → '),
     evidence:
       diff.maps.map((m) => `${names[m]}: ` + diff.skills.map((k) => `${k} ${cell(m, k).filter((r) => r.won).length}/${cell(m, k).length} wins, core ${fmtCI(stat(cell(m, k).map((r) => r.coreHp)), 0)}`).join(', ')).join('; ') +
-      `. Ordered by total win rate across skills (then mean core HP). The shipped order starts with ${names[first]}, which the novice defender wins ${cell(first, 'novice').filter((r) => r.won).length}/${cell(first, 'novice').length} times.`,
+      `. Ordered by total win rate across skills (then mean core HP). The shipped order starts with ${names[first]}, which the least sophisticated defender (${diff.skills[0]}) wins ${cell(first, diff.skills[0]).filter((r) => r.won).length}/${cell(first, diff.skills[0]).length} times.`,
   });
 }
 

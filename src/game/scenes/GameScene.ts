@@ -38,6 +38,7 @@ export class GameScene extends Phaser.Scene {
   private mode: Mode = 'none';
   private horizontal = true;
   private hoverTile = -1;
+  private lastTap = -1;
   private selected: Turret | null = null;
   private speed = 1;
   private scanHeld = false;
@@ -84,10 +85,10 @@ export class GameScene extends Phaser.Scene {
     this.whyText = undefined;
     const map = MAPS.find((m) => m.id === this.mapId)!;
     this.sim = new GameSim(map, (Date.now() & 0xffff) + 1);
-    this.defender = this.attract ? new ScriptedDefender(this.sim, 'expert', this.sim.seed) : null;
+    this.defender = this.attract ? new ScriptedDefender(this.sim, 'fortify', this.sim.seed) : null;
     window.__game.sim = this.sim;
     // Test/trailer hook: let the scripted defender finish this run instantly (real rules, real stats).
-    window.__game.autoplay = (skill: 'novice' | 'average' | 'expert' = 'expert') => {
+    window.__game.autoplay = (skill: 'scatter' | 'guard' | 'fortify' = 'fortify') => {
       const d = new ScriptedDefender(this.sim, skill, this.sim.seed);
       for (let f = 0; f < 60 * 60 * 30 && this.sim.phase !== 'won' && this.sim.phase !== 'lost'; f++) {
         this.sim.events = [];
@@ -179,6 +180,13 @@ export class GameScene extends Phaser.Scene {
       if (this.selected) audio.play('click');
       return;
     }
+    // Touch: the first tap shows the ghost and the re-route preview, a second tap on the same tile builds.
+    if (p.wasTouch && this.lastTap !== tile) {
+      this.lastTap = tile;
+      this.refreshGhost();
+      return;
+    }
+    this.lastTap = -1;
     if (this.mode === 'barricade') {
       if (this.sim.placeBarricade(t.tx, t.ty, this.horizontal)) this.afterBuild('barricade');
     } else if (this.sim.placeTurret(t.tx, t.ty, this.mode)) this.afterBuild(this.mode);
