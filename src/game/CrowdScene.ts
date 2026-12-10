@@ -42,7 +42,7 @@ declare global {
 export class CrowdScene extends Phaser.Scene {
   private world!: World;
   private seed = 1;
-  private approach: ApproachId = 'C';
+  private approach: ApproachId = 'B';
   private avoidance = true;
   private showField = false;
   private showPaths = true;
