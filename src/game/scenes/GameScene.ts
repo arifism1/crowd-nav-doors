@@ -86,6 +86,12 @@ export class GameScene extends Phaser.Scene {
     const map = MAPS.find((m) => m.id === this.mapId)!;
     this.sim = new GameSim(map, (Date.now() & 0xffff) + 1);
     this.defender = this.attract ? new ScriptedDefender(this.sim, 'fortify', this.sim.seed) : null;
+    if (this.attract) {
+      // Trailer mode: skip the tutorial waves and start with a built-up defence.
+      this.sim.scrap += 500;
+      this.sim.wave = 3;
+      this.sim.buildTimerF = 5 * FPS;
+    }
     window.__game.sim = this.sim;
     // Test/trailer hook: let the scripted defender finish this run instantly (real rules, real stats).
     window.__game.autoplay = (skill: 'scatter' | 'guard' | 'fortify' = 'fortify') => {
