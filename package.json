@@ -4,14 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 5101",
     "build": "vite build",
-    "preview": "vite preview --port 4173 --strictPort",
+    "preview": "vite preview --port 5201 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "playwright test",
     "bench": "tsx bench/bench.ts",
-    "bench:quick": "tsx bench/bench.ts --approach A,B0,B,C --avoid on,off --quick --out results/raw",
+    "bench:quick": "tsx bench/bench.ts --approach A,B0,B,C --avoid on,off --quick --out results/quick",
     "bench:tune": "tsx bench/tuneHybrid.ts",
     "bench:scaling": "tsx bench/scaling.ts",
     "summarize": "node tools/summarize.mjs"
