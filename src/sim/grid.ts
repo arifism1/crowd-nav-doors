@@ -25,11 +25,17 @@ export interface Door {
   tiles: number[];
   phaseF: number;
   closed: boolean;
+  /** Manual doors ignore the timed schedule; the game opens/closes them via setDoorClosed. */
+  manual?: boolean;
 }
 
 export interface Barricade {
   tiles: number[];
   expireF: number;
+  /** Game-only extras (benchmarks never set these). */
+  kind?: 'barricade' | 'turret';
+  hp?: number;
+  maxHp?: number;
 }
 
 export interface GridChange {
@@ -82,7 +88,11 @@ export class Grid {
     return x >= 0 && y >= 0 && x < this.w && y < this.h;
   }
 
+  /** Optional explicit goal tiles (the game's reactor core). Default: every tile with x >= arenaX. */
+  goalMask: Uint8Array | null = null;
+
   isGoal(i: number): boolean {
+    if (this.goalMask) return this.goalMask[i] === 1 && !this.solid[i];
     return i % this.w >= this.arenaX && !this.solid[i];
   }
 
@@ -125,6 +135,7 @@ export class Grid {
   /** Advance shutters and barricade lifetimes to `frame`. Changes accumulate until flushChanges(). */
   update(frame: number): void {
     for (const d of this.doors) {
+      if (d.manual) continue;
       const closed = shutterClosedAt(frame, d.phaseF);
       if (closed !== d.closed) {
         d.closed = closed;
@@ -150,8 +161,8 @@ export class Grid {
   }
 
   /** Drop a barricade on the given tiles (walls and the arena are skipped). Returns tiles actually covered. */
-  addBarricade(tiles: number[], expireF: number): number[] {
-    const ok = tiles.filter((i) => i >= 0 && i < this.n && !this.wall[i] && i % this.w < this.arenaX && !this.isDoorTile(i));
+  addBarricade(tiles: number[], expireF: number, anywhere = false): number[] {
+    const ok = tiles.filter((i) => i >= 0 && i < this.n && !this.wall[i] && (anywhere || i % this.w < this.arenaX) && !this.isDoorTile(i));
     if (!ok.length) return ok;
     for (const i of ok) {
       this.barricadeCount[i]++;
@@ -159,6 +170,44 @@ export class Grid {
     }
     this.barricades.push({ tiles: ok, expireF });
     return ok;
+  }
+
+  /** Game: add a permanent block and return its record (null if nothing could be placed). */
+  addBlock(tiles: number[], kind: 'barricade' | 'turret', hp: number): Barricade | null {
+    const ok = this.addBarricade(tiles, Infinity, true);
+    if (!ok.length) return null;
+    const b = this.barricades[this.barricades.length - 1];
+    b.kind = kind;
+    b.hp = b.maxHp = hp;
+    return b;
+  }
+
+  /** Game: remove a block (smashed barricade, sold turret). */
+  removeBlock(b: Barricade): void {
+    const k = this.barricades.indexOf(b);
+    if (k < 0) return;
+    this.barricades.splice(k, 1);
+    for (const i of b.tiles) {
+      this.barricadeCount[i]--;
+      this.touch(i);
+    }
+  }
+
+  /** Game: open or close a manual door now. */
+  setDoorClosed(id: number, closed: boolean): void {
+    const d = this.doors[id];
+    if (!d || d.closed === closed) return;
+    d.closed = closed;
+    this.shutterEventPending = true;
+    for (const i of d.tiles) {
+      this.shutterClosed[i] = closed ? 1 : 0;
+      this.touch(i);
+    }
+  }
+
+  /** Static wall or barricade/turret (ignores shutters). */
+  isBlockedIgnoringDoors(i: number): boolean {
+    return this.wall[i] === 1 || this.barricadeCount[i] > 0;
   }
 
   isDoorTile(i: number): boolean {
