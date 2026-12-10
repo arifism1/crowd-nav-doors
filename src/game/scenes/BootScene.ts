@@ -35,8 +35,11 @@ export class BootScene extends Phaser.Scene {
     if (this.done >= this.jobs.length) {
       const q = new URLSearchParams(window.location.search);
       const play = q.get('play');
+      const attract = q.get('attract') === '1';
       this.cameras.main.fadeOut(200, 5, 8, 12);
-      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.scene.start(play ? 'Game' : 'Title', play ? { mapId: play } : undefined));
+      this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () =>
+        attract ? this.scene.start('Game', { mapId: play ?? 'twin-gates', attract: true }) : this.scene.start(play ? 'Game' : 'Title', play ? { mapId: play } : undefined),
+      );
       this.leaving = true;
     }
   }

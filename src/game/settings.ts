@@ -32,6 +32,7 @@ export interface MapProgress {
   stars: number;
   bestHp: number;
   bestTimeS: number | null;
+  bestWave?: number;
 }
 
 export function getProgress(): Record<string, MapProgress> {
@@ -53,6 +54,20 @@ export function recordRun(mapId: string, won: boolean, stars: number, coreHp: nu
     bestTimeS: won ? (prev.bestTimeS === null ? timeS : Math.min(prev.bestTimeS, timeS)) : prev.bestTimeS,
   };
   all[mapId] = next;
+  try {
+    localStorage.setItem(PROGRESS, JSON.stringify(all));
+  } catch {
+    /* ignore */
+  }
+  return better;
+}
+
+/** Endless: store the best wave reached; returns true if it is a new best. */
+export function recordEndless(mapId: string, wave: number): boolean {
+  const all = getProgress();
+  const prev = all[mapId] ?? { stars: 0, bestHp: 0, bestTimeS: null, bestWave: 0 };
+  const better = wave > (prev.bestWave ?? 0);
+  all[mapId] = { ...prev, bestWave: Math.max(prev.bestWave ?? 0, wave) };
   try {
     localStorage.setItem(PROGRESS, JSON.stringify(all));
   } catch {

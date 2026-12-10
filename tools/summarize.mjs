@@ -349,6 +349,102 @@ if (scaling) {
   });
 }
 
+// Game-scale crowd sizes (optional file).
+let crowd = null;
+try {
+  crowd = JSON.parse(readFileSync('results/crowd/crowd-scale.json', 'utf8'));
+} catch {
+  /* optional */
+}
+if (crowd) {
+  const at = (n, k) => stat(crowd.rows.filter((r) => r.agents === n).map((r) => r[k]));
+  tables.push({
+    title: `${crowd.quick ? '[QUICK] ' : ''}Game-scale crowd sizes: B (incremental field) + avoidance, mean [95% CI] over ${crowd.seeds.length} seeds, ${crowd.reps} reps per seed`,
+    columns: ['Agents', 'Nav ms/frame mean', 'Nav ms p99', 'Worst frame ±0.5 s of shutter', 'Avoidance ms/frame', 'Overlapping pairs/frame'],
+    rows: crowd.sizes.map((n) => [String(n), ms(at(n, 'navMsMean')), ms(at(n, 'navMsP99')), ms(at(n, 'shutterWorstMs')), ms(at(n, 'avoidMsMean')), fmtCI(at(n, 'overlapPairsMean'), 1)]),
+  });
+  const pts = (k) => crowd.sizes.map((n) => {
+    const v = at(n, k);
+    return { x: n, y: v.mean, lo: v.lo, hi: v.hi };
+  });
+  write(
+    'crowd-scale.svg',
+    'Nav and avoidance cost vs crowd size',
+    lineChart({
+      title: 'Cost per frame vs crowd size (B + avoidance)',
+      subtitle: `mean and 95% CI over ${crowd.seeds.length} seeds · ${crowd.env.cpu}`,
+      xLabel: 'live agents',
+      yLabel: 'ms',
+      series: [
+        { name: 'nav worst frame at shutter', color: COLOR.B, points: pts('shutterWorstMs') },
+        { name: 'nav p99', color: COLOR.C, points: pts('navMsP99') },
+        { name: 'avoidance mean', color: COLOR.A, points: pts('avoidMsMean') },
+      ],
+      limit: { value: NAV_BUDGET_MS, label: '1 ms budget' },
+      xTicks: crowd.sizes,
+    }),
+  );
+  let maxFit = null;
+  for (const n of [...crowd.sizes].sort((a, b) => a - b)) {
+    if (at(n, 'shutterWorstMs').hi <= NAV_BUDGET_MS) maxFit = n;
+    else break;
+  }
+  decisions.push({
+    title: 'How large a crowd fits the 1 ms nav budget?',
+    choice: maxFit ? `up to ${maxFit} agents (every measured size up to it stays within budget)` : 'none of the measured sizes',
+    evidence:
+      crowd.sizes.map((n) => `${n} agents: worst shutter frame ${ms(at(n, 'shutterWorstMs'))}, p99 ${ms(at(n, 'navMsP99'))}, avoidance ${ms(at(n, 'avoidMsMean'))}`).join('; ') +
+      '. Rule: the upper CI bound of the worst frame around shutter changes must stay within 1 ms.',
+  });
+}
+
+// Difficulty curve from the scripted defender (optional file).
+let diff = null;
+try {
+  diff = JSON.parse(readFileSync('results/difficulty/difficulty.json', 'utf8'));
+} catch {
+  /* optional */
+}
+if (diff) {
+  const cell = (map, skill) => diff.rows.filter((r) => r.map === map && r.skill === skill);
+  const winRate = (rs) => rs.filter((r) => r.won).length / Math.max(1, rs.length);
+  const names = Object.fromEntries(diff.rows.map((r) => [r.map, r.mapName]));
+  tables.push({
+    title: `${diff.quick ? '[QUICK] ' : ''}Difficulty: scripted defender at three skill levels, ${diff.seeds.length} seeds per cell (deterministic)`,
+    columns: ['Map', 'Skill', 'Wins', 'Core HP at end', 'Waves cleared'],
+    rows: diff.maps.flatMap((m) =>
+      diff.skills.map((k) => {
+        const rs = cell(m, k);
+        return [names[m], k, `${rs.filter((r) => r.won).length}/${rs.length}`, fmtCI(stat(rs.map((r) => r.coreHp)), 0), fmtCI(stat(rs.map((r) => r.wavesCleared)), 1)];
+      }),
+    ),
+  });
+  write(
+    'difficulty.svg',
+    'Win rate by map and defender skill',
+    groupedBars({
+      title: 'Win rate by map and scripted defender skill',
+      subtitle: `${diff.seeds.length} seeds per bar · deterministic headless runs`,
+      categories: diff.maps.map((m) => names[m]),
+      series: diff.skills.map((k) => ({ name: k, values: diff.maps.map((m) => winRate(cell(m, k))) })),
+      yLabel: 'win rate',
+      percent: true,
+    }),
+  );
+  const order = [...diff.maps].sort((a, b) => {
+    const score = (m) => diff.skills.reduce((acc, k) => acc + winRate(cell(m, k)), 0) * 1000 + stat(diff.rows.filter((r) => r.map === m).map((r) => r.coreHp)).mean;
+    return score(b) - score(a);
+  });
+  const first = diff.maps[0];
+  decisions.push({
+    title: 'Map order from the measured difficulty curve',
+    choice: order.map((m) => names[m]).join(' → '),
+    evidence:
+      diff.maps.map((m) => `${names[m]}: ` + diff.skills.map((k) => `${k} ${cell(m, k).filter((r) => r.won).length}/${cell(m, k).length} wins, core ${fmtCI(stat(cell(m, k).map((r) => r.coreHp)), 0)}`).join(', ')).join('; ') +
+      `. Ordered by total win rate across skills (then mean core HP). The shipped order starts with ${names[first]}, which the novice defender wins ${cell(first, 'novice').filter((r) => r.won).length}/${cell(first, 'novice').length} times.`,
+  });
+}
+
 // ---------------- write ----------------
 const env = docs[0].env;
 const summary = {

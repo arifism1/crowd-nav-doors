@@ -159,12 +159,9 @@ export function textureJobs(scene: Phaser.Scene): Array<() => void> {
         g.addColorStop(1, 'rgba(0,0,0,0.12)');
         c.fillStyle = g;
         c.fillRect(0, 0, T, T);
-        c.strokeStyle = 'rgba(0,0,0,0.55)';
-        c.lineWidth = 2;
-        c.strokeRect(1, 1, T - 2, T - 2);
-        c.strokeStyle = 'rgba(255,255,255,0.05)';
+        c.strokeStyle = 'rgba(0,0,0,0.18)';
         c.lineWidth = 1;
-        c.strokeRect(2.5, 2.5, T - 5, T - 5);
+        c.strokeRect(0.5, 0.5, T - 1, T - 1);
         let s = v * 977 + 13;
         for (let k = 0; k < 14; k++) {
           s = (s * 1103515245 + 12345) >>> 0;
@@ -438,6 +435,108 @@ export function textureJobs(scene: Phaser.Scene): Array<() => void> {
       c.stroke();
     }),
   );
+  jobs.push(() => make(scene, 'shadow', 32, 20, (c) => {
+    const g = c.createRadialGradient(16, 10, 0, 16, 10, 16);
+    g.addColorStop(0, 'rgba(0,0,0,0.55)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = g;
+    c.scale(1, 0.62);
+    c.beginPath();
+    c.arc(16, 16, 16, 0, Math.PI * 2);
+    c.fill();
+  }));
+  jobs.push(() => make(scene, 'muzzle', 32, 32, (c) => {
+    glow(c, 16, 16, 16, 'rgba(255,230,150,0.9)');
+    c.fillStyle = '#fff8d8';
+    c.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const r = k % 2 ? 4 : 14;
+      const a = (k / 10) * Math.PI * 2;
+      c.lineTo(16 + Math.cos(a) * r, 16 + Math.sin(a) * r);
+    }
+    c.fill();
+  }));
+  jobs.push(() => make(scene, 'casing', 6, 3, (c) => {
+    c.fillStyle = '#e0b040';
+    c.fillRect(0, 0, 6, 3);
+  }));
+  jobs.push(() => make(scene, 'shell', 16, 16, (c) => {
+    glow(c, 8, 8, 8, 'rgba(255,140,60,0.8)');
+    c.fillStyle = '#2b2f38';
+    c.beginPath();
+    c.arc(8, 8, 4, 0, Math.PI * 2);
+    c.fill();
+  }));
+  jobs.push(() => make(scene, 'ring', 64, 64, (c) => {
+    c.strokeStyle = 'rgba(255,255,255,0.95)';
+    c.lineWidth = 4;
+    c.beginPath();
+    c.arc(32, 32, 28, 0, Math.PI * 2);
+    c.stroke();
+  }));
+  jobs.push(() => make(scene, 'vignette', 512, 288, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, h * 0.35, w / 2, h / 2, w * 0.62);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.55)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  }));
+  jobs.push(() => make(scene, 'redVignette', 512, 288, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, w * 0.6);
+    g.addColorStop(0, 'rgba(255,0,30,0)');
+    g.addColorStop(1, 'rgba(255,20,50,0.75)');
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  }));
+  // Mortar and tesla turret heads.
+  jobs.push(() => make(scene, 'turretMortar', T * 1.6, T * 1.6, (c, w, h) => {
+    const cx = w / 2, cy = h / 2;
+    c.fillStyle = '#20252f';
+    c.beginPath();
+    c.arc(cx, cy, 13, 0, Math.PI * 2);
+    c.fill();
+    const g = c.createRadialGradient(cx - 3, cy - 3, 2, cx, cy, 12);
+    g.addColorStop(0, '#ffb877');
+    g.addColorStop(1, '#8a4a1c');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(cx, cy, 11, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#16181d';
+    c.fillRect(cx, cy - 5, 16, 10);
+    c.fillStyle = '#5a3a1a';
+    c.fillRect(cx + 12, cy - 6, 5, 12);
+    c.strokeStyle = '#141820';
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(cx, cy, 11, 0, Math.PI * 2);
+    c.stroke();
+  }));
+  jobs.push(() => make(scene, 'turretTesla', T * 1.6, T * 1.6, (c, w, h) => {
+    const cx = w / 2, cy = h / 2;
+    glow(c, cx, cy, 20, 'rgba(120,170,255,0.6)');
+    c.fillStyle = '#1c2340';
+    c.beginPath();
+    c.arc(cx, cy, 11, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#8fb6ff';
+    c.lineWidth = 2.5;
+    for (let r = 4; r <= 10; r += 3) {
+      c.beginPath();
+      c.arc(cx, cy, r, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.fillStyle = '#e8f0ff';
+    c.beginPath();
+    c.arc(cx, cy, 3, 0, Math.PI * 2);
+    c.fill();
+  }));
+  jobs.push(() => make(scene, 'pip', 8, 8, (c) => {
+    c.fillStyle = '#ffd166';
+    c.beginPath();
+    c.arc(4, 4, 3, 0, Math.PI * 2);
+    c.fill();
+  }));
   return jobs;
 }
 
