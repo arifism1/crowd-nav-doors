@@ -19,8 +19,6 @@ const CREDITS: string[] = [
   'Engine: Phaser 3.90 (MIT) · Build: Vite, TypeScript.',
   'Navigation: incremental Dijkstra flow field + local avoidance,',
   'chosen by seeded benchmarks (see the repository README).',
-  '',
-  'Built with Claude Code assistance.',
 ];
 
 /** How to play / Credits. */
@@ -49,7 +47,7 @@ export class InfoScene extends Phaser.Scene {
         }
       });
     } else {
-      CREDITS.forEach((line, i) => this.add.text(GAME_W / 2, 170 + i * 40, line, { fontFamily: FONT, fontSize: '19px', color: i === CREDITS.length - 1 ? COL.accent : COL.text }).setOrigin(0.5));
+      CREDITS.forEach((line, i) => this.add.text(GAME_W / 2, 170 + i * 40, line, { fontFamily: FONT, fontSize: '19px', color: COL.text }).setOrigin(0.5));
     }
     button(this, GAME_W / 2, GAME_H - 56, 'BACK', () => goTo(this, 'Title'), { w: 200, h: 46, size: 18 });
     this.input.keyboard!.on('keydown-ESC', () => goTo(this, 'Title'));
