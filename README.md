@@ -421,5 +421,3 @@ node tools/summarize.mjs                  # results/summary.json, results/tables
   - Committed tuning is limited to the hybrid knob sweep in `results/tuning/` (tuning seeds only).
 - **Input.** No gamepad support. Keyboard and mouse, and touch, are supported.
 - **Demo vs benchmark.** In-browser frame rate was checked separately, with a Playwright frame-rate log in attract mode (`npm run qa`); it is not part of the committed results.
-
-Built with Claude Code assistance.
