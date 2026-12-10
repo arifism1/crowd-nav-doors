@@ -3,10 +3,13 @@ import { AStar, followPath } from './astar';
 import { FlowField, followField } from './flowField';
 import { newCounters, fallbackDir, tileOf, type Agent, type NavStrategy, type Vec2 } from './NavStrategy';
 
-/** Settling pops the hybrid may spend on field repair per frame. */
-export const HYBRID_TILE_BUDGET = 256;
-/** Chebyshev radius of the hybrid's local A*. */
-export const LOCAL_RADIUS = 12;
+/**
+ * Hybrid tuning knobs (chosen on tuning seeds 1-3 only):
+ *  tileBudget        settling pops spent on field repair per frame
+ *  radius            Chebyshev radius of the local A*
+ *  searchesPerFrame  local A* searches allowed per frame; agents still waiting keep their last heading
+ */
+export const HYBRID = { tileBudget: 512, radius: 12, searchesPerFrame: 2 };
 
 interface LocalState {
   path: number[] | null;
@@ -15,10 +18,11 @@ interface LocalState {
 }
 
 /**
- * Approach C: B's incremental repair, time-sliced to HYBRID_TILE_BUDGET settled tiles per frame.
+ * Approach C: B's incremental repair, time-sliced to HYBRID.tileBudget settled tiles per frame.
  * Agents standing in the still-dirty region (invalidated, not yet settled) run a short local A*
  * (radius 12) whose goal is any clean tile, scored g + field value there, and follow it until the
- * field catches up. A new change while a repair is still running finishes that repair at once.
+ * field catches up. Local searches are themselves capped per frame. A new change while a repair
+ * is still running finishes that repair at once.
  */
 export class HybridNav implements NavStrategy {
   readonly id = 'C' as const;
@@ -27,13 +31,13 @@ export class HybridNav implements NavStrategy {
   private readonly astar: AStar;
   private readonly local: LocalState[] = [];
   private job = 0;
+  private searchesLeft = 0;
   private readonly exitCost: (i: number) => number;
+  readonly budget = HYBRID.tileBudget;
+  readonly radius = HYBRID.radius;
+  readonly searchesPerFrame = HYBRID.searchesPerFrame;
 
-  constructor(
-    readonly grid: Grid,
-    readonly budget = HYBRID_TILE_BUDGET,
-    readonly radius = LOCAL_RADIUS,
-  ) {
+  constructor(readonly grid: Grid) {
     this.field = new FlowField(grid);
     this.field.work = 0;
     this.astar = new AStar(grid);
@@ -52,6 +56,7 @@ export class HybridNav implements NavStrategy {
   }
 
   tick(): void {
+    this.searchesLeft = this.searchesPerFrame;
     if (this.field.jobActive) {
       this.field.step(this.budget);
       this.counters.tilesRelaxed = this.field.work;
@@ -69,6 +74,13 @@ export class HybridNav implements NavStrategy {
     let s = this.local[a.id];
     if (!s) s = this.local[a.id] = { path: null, idx: { i: 0 }, job: -1 };
     if (s.job !== this.job || !s.path || s.path.length === 0 || !followPath(this.grid, a, s.path, s.idx, out)) {
+      if (this.searchesLeft <= 0) {
+        // Out of search budget this frame: keep the last heading for now.
+        out.x = a.dirX;
+        out.y = a.dirY;
+        return;
+      }
+      this.searchesLeft--;
       const before = this.astar.nodesExpanded;
       s.path = this.astar.search(t, this.exitCost, this.radius);
       s.idx.i = 0;

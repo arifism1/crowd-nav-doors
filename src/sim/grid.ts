@@ -240,3 +240,27 @@ export function createLevel(): Grid {
   });
   return g;
 }
+
+/**
+ * The same level with every tile replaced by an s x s block (used only by the map-size scaling
+ * benchmark; the game and the main benchmark always run at scale 1).
+ */
+export function createScaledLevel(s: number): Grid {
+  const base = createLevel();
+  if (s === 1) return base;
+  const g = new Grid(base.w * s, base.h * s, base.arenaX * s);
+  for (let i = 0; i < base.n; i++) {
+    if (!base.wall[i]) continue;
+    const x = i % base.w, y = Math.floor(i / base.w);
+    g.fillWall(x * s, y * s, x * s + s - 1, y * s + s - 1);
+  }
+  for (const d of base.doors) {
+    const tiles: number[] = [];
+    for (const i of d.tiles) {
+      const x = i % base.w, y = Math.floor(i / base.w);
+      for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) tiles.push(g.idx(x * s + dx, y * s + dy));
+    }
+    g.addDoor(tiles, d.phaseF);
+  }
+  return g;
+}

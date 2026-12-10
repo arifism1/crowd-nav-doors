@@ -12,6 +12,8 @@
     "smoke": "playwright test",
     "bench": "tsx bench/bench.ts",
     "bench:quick": "tsx bench/bench.ts --approach A,B0,B,C --avoid on,off --quick --out results/raw",
+    "bench:tune": "tsx bench/tuneHybrid.ts",
+    "bench:scaling": "tsx bench/scaling.ts",
     "summarize": "node tools/summarize.mjs"
   },
   "dependencies": {

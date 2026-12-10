@@ -117,6 +117,33 @@ if (splitRows.length) {
   });
 }
 
+// Hybrid knob sweep (tuning seeds only), if present.
+const SWEEP = 'results/tuning/hybrid-sweep.json';
+let sweep = null;
+try {
+  sweep = JSON.parse(readFileSync(SWEEP, 'utf8'));
+} catch {
+  /* optional */
+}
+if (sweep) {
+  const cellStat = (c, k) => stat(c.runs.map((r) => r[k]));
+  const ranked = [...sweep.cells].sort((x, y) => cellStat(x, 'shutterWorstMs').mean - cellStat(y, 'shutterWorstMs').mean);
+  const best = ranked[0];
+  tables.push({
+    title: `${sweep.quick ? '[QUICK] ' : ''}Hybrid (C) knob sweep on tuning seeds ${sweep.seeds.join(', ')} only, avoidance on (shipped: tile budget ${sweep.shipped.tileBudget}, ${sweep.shipped.searchesPerFrame} local searches/frame; sweep best: ${best.tileBudget}, ${best.searchesPerFrame})`,
+    columns: ['Tile budget / frame', 'Local searches / frame', 'Worst shutter frame', 'Nav ms p99', 'Local A* searches', 'Forced flushes', 'Max push'],
+    rows: sweep.cells.map((c) => [
+      String(c.tileBudget),
+      c.searchesPerFrame >= 1000 ? 'unlimited' : String(c.searchesPerFrame),
+      ms(cellStat(c, 'shutterWorstMs')),
+      ms(cellStat(c, 'navMsP99')),
+      int(cellStat(c, 'localSearches')),
+      fmtCI(cellStat(c, 'forcedFlushes'), 1),
+      sec(cellStat(c, 'maxPushS')),
+    ]),
+  });
+}
+
 // ---------------- decisions ----------------
 const decisions = [];
 const headline = [];
@@ -266,6 +293,60 @@ if (series.length) {
   let svg = lineChart({ title: `Nav ms over time (seed ${tlSeed}, avoidance ${tlOn ? 'on' : 'off'})`, subtitle: 'max per 0.25 s bucket; shutters change at 2, 6, 8, 12 s (mod 12)', xLabel: 'sim time (s)', yLabel: 'nav ms (bucket max)', series, limit: { value: NAV_BUDGET_MS, label: '1 ms budget' }, xTicks, height: 420 });
   svg = svg.replace(/<circle [^>]*\/>/g, ''); // 240 points per series: lines only
   write('nav-timeline.svg', 'Nav ms over time for one seed', svg);
+}
+
+// Map-size scaling of the field update (optional file).
+let scaling = null;
+try {
+  scaling = JSON.parse(readFileSync('results/scaling/scaling.json', 'utf8'));
+} catch {
+  /* optional */
+}
+if (scaling) {
+  const at = (sc, k) => stat(scaling.rows.filter((r) => r.scale === sc).map((r) => r[k]));
+  tables.push({
+    title: `${scaling.quick ? '[QUICK] ' : ''}Field update cost vs map size (no agents; worst frame per seed, mean [95% CI] over ${scaling.seeds.length} seeds; C slices ${scaling.tileBudget} tiles/frame)`,
+    columns: ['Scale', 'Tiles', 'B0 full rebuild', 'B incremental (one frame)', 'C worst frame (sliced)', 'C frames to finish (max)', 'B tiles relaxed / B0'],
+    rows: scaling.scales.map((sc) => [
+      `${sc}x`,
+      String(64 * sc * 40 * sc),
+      ms(at(sc, 'b0WorstMs')),
+      ms(at(sc, 'bWorstMs')),
+      ms(at(sc, 'cWorstFrameMs')),
+      fmtCI(at(sc, 'cFramesToFinishMax'), 0),
+      pct(at(sc, 'tilesRelaxedB').mean / at(sc, 'tilesRelaxedB0').mean),
+    ]),
+  });
+  const pts = (k) => scaling.scales.map((sc) => {
+    const v = at(sc, k);
+    return { x: sc, y: v.mean, lo: v.lo, hi: v.hi };
+  });
+  write(
+    'scaling.svg',
+    'Worst field-update frame vs map size',
+    lineChart({
+      title: 'Worst field-update frame vs map size',
+      subtitle: `no agents · level scaled per side (1x = 64x40) · mean and 95% CI over ${scaling.seeds.length} seeds`,
+      xLabel: 'map scale per side',
+      yLabel: 'ms in the worst frame',
+      series: [
+        { name: 'B0 full rebuild', color: COLOR.B0, points: pts('b0WorstMs') },
+        { name: 'B incremental', color: COLOR.B, points: pts('bWorstMs') },
+        { name: 'C sliced', color: COLOR.C, points: pts('cWorstFrameMs') },
+      ],
+      limit: { value: NAV_BUDGET_MS, label: '1 ms budget' },
+      xTicks: scaling.scales,
+    }),
+  );
+  const s1 = scaling.scales.find((sc) => at(sc, 'bWorstMs').mean > NAV_BUDGET_MS);
+  const sc1 = scaling.scales.find((sc) => at(sc, 'cWorstFrameMs').mean > NAV_BUDGET_MS);
+  decisions.push({
+    title: 'When does time-slicing the repair pay off?',
+    choice: s1 ? `slice from ${s1}x map scale` : 'not needed at the measured sizes',
+    evidence:
+      scaling.scales.map((sc) => `${sc}x: B0 ${ms(at(sc, 'b0WorstMs'))}, B ${ms(at(sc, 'bWorstMs'))}, C ${ms(at(sc, 'cWorstFrameMs'))}`).join('; ') +
+      `. First scale where B's one-frame repair exceeds ${NAV_BUDGET_MS} ms: ${s1 ? `${s1}x` : 'none'}; where even C's first frame (unsliced invalidation + one slice) exceeds it: ${sc1 ? `${sc1}x` : 'none'}.`,
+  });
 }
 
 // ---------------- write ----------------
